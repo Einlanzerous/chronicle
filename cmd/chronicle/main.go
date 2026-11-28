@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"regexp"
 	"strconv"
 	"sync"
 	"syscall"
@@ -51,9 +52,9 @@ import (
 // code rather than in the variable. buildVersion() is the only reader.
 var version = ""
 
-// commit is the full 40-char git SHA, stamped the same way. Reported verbatim
-// by /healthz — the SWY-192 delivery-reconciler contract reads it to record
-// what is actually running.
+// commit is the full 40-char git SHA, stamped the same way. /healthz reports it
+// as `sha` — the SWY-192 delivery-reconciler contract reads it to record what is
+// actually running. buildCommit() is what the servers read.
 var commit = ""
 
 // buildVersion reports the stamped build identity, or "dev" for a local build.
@@ -62,6 +63,18 @@ func buildVersion() string {
 		return "dev"
 	}
 	return version
+}
+
+var fullSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// buildCommit reports the stamped commit, or "" (null on the wire) for anything
+// that is not a full SHA: readers compare it for equality, so an abbreviation is
+// a wrong answer rather than a shorter one.
+func buildCommit() string {
+	if !fullSHA.MatchString(commit) {
+		return ""
+	}
+	return commit
 }
 
 func main() {
@@ -426,7 +439,7 @@ func runServe(args []string) error {
 		Accounts:      st,
 		Logger:        logger,
 		Version:       buildVersion(),
-		Commit:        commit,
+		Commit:        buildCommit(),
 		MobileBaseURL: cfg.MobileBaseURL,
 		SecureCookies: cfg.SecureCookies,
 		ProxySecret:   cfg.ProxySecret,

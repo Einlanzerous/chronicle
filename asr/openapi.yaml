@@ -334,15 +334,20 @@ components:
   schemas:
     Health:
       type: object
-      required: [status]
+      required: [status, sha]
       properties:
         status:
           type: string
           example: ok
         version:
           type: string
-        commit:
+        sha:
           type: string
+          nullable: true
+          pattern: "^[0-9a-f]{40}$"
+          description: |
+            the full commit the build was made from. Always present, and null on
+            a build that was not stamped with one.
 
     Readiness:
       type: object

@@ -1380,8 +1380,11 @@ export interface components {
             /** @enum {string} */
             status: "ok";
             version: string;
-            /** @description Absent on a build that was not stamped with one. */
-            commit?: string;
+            /**
+             * @description The full commit the build was made from. Always present, and null on
+             *     a build that was not stamped with one.
+             */
+            sha: string | null;
         };
         Readiness: {
             /** @enum {string} */

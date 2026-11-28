@@ -15,46 +15,40 @@ class Health {
   Health({
     required this.status,
     required this.version,
-    this.commit,
+    required this.sha,
   });
 
   HealthStatusEnum status;
 
   String version;
 
-  /// Absent on a build that was not stamped with one.
-  ///
-  /// Please note: This property should have been non-nullable! Since the specification file
-  /// does not include a default value (using the "default:" property), however, the generated
-  /// source code must fall back to having a nullable type.
-  /// Consider adding a "default:" property in the specification file to hide this note.
-  ///
-  String? commit;
+  /// The full commit the build was made from. Always present, and null on a build that was not stamped with one. 
+  String? sha;
 
   @override
   bool operator ==(Object other) => identical(this, other) || other is Health &&
     other.status == status &&
     other.version == version &&
-    other.commit == commit;
+    other.sha == sha;
 
   @override
   int get hashCode =>
     // ignore: unnecessary_parenthesis
     (status.hashCode) +
     (version.hashCode) +
-    (commit == null ? 0 : commit!.hashCode);
+    (sha == null ? 0 : sha!.hashCode);
 
   @override
-  String toString() => 'Health[status=$status, version=$version, commit=$commit]';
+  String toString() => 'Health[status=$status, version=$version, sha=$sha]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
       json[r'status'] = this.status;
       json[r'version'] = this.version;
-    if (this.commit != null) {
-      json[r'commit'] = this.commit;
+    if (this.sha != null) {
+      json[r'sha'] = this.sha;
     } else {
-      json[r'commit'] = null;
+      json[r'sha'] = null;
     }
     return json;
   }
@@ -74,13 +68,14 @@ class Health {
         assert(json[r'status'] != null, 'Required key "Health[status]" has a null value in JSON.');
         assert(json.containsKey(r'version'), 'Required key "Health[version]" is missing from JSON.');
         assert(json[r'version'] != null, 'Required key "Health[version]" has a null value in JSON.');
+        assert(json.containsKey(r'sha'), 'Required key "Health[sha]" is missing from JSON.');
         return true;
       }());
 
       return Health(
         status: HealthStatusEnum.fromJson(json[r'status'])!,
         version: mapValueOfType<String>(json, r'version')!,
-        commit: mapValueOfType<String>(json, r'commit'),
+        sha: mapValueOfType<String>(json, r'sha'),
       );
     }
     return null;
@@ -130,6 +125,7 @@ class Health {
   static const requiredKeys = <String>{
     'status',
     'version',
+    'sha',
   };
 }
 

@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"regexp"
 	"strconv"
 	"sync"
 	"syscall"
@@ -41,6 +42,18 @@ func buildVersion() string {
 		return "dev"
 	}
 	return version
+}
+
+var fullSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// buildCommit reports the stamped commit, or "" (null on the wire) for anything
+// that is not a full SHA: readers compare it for equality, so an abbreviation is
+// a wrong answer rather than a shorter one.
+func buildCommit() string {
+	if !fullSHA.MatchString(commit) {
+		return ""
+	}
+	return commit
 }
 
 func main() {
@@ -166,7 +179,7 @@ func runServe(args []string) error {
 		Transcriber:   transcriber,
 		Logger:        logger,
 		Version:       buildVersion(),
-		Commit:        commit,
+		Commit:        buildCommit(),
 		Tokens:        cfg.ClientTokens,
 		DefaultModel:  cfg.DefaultModel,
 		MaxAudioBytes: cfg.MaxAudioBytes,

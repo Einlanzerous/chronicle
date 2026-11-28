@@ -371,8 +371,9 @@ func NewRouter(d Deps) http.Handler {
 // onboarding probes this before any credential exists.
 func (a *api) GetHealthz(w http.ResponseWriter, r *http.Request) {
 	body := wire.Health{Status: wire.Ok, Version: a.version}
+	// Left nil, Sha encodes as null: an unstamped build says it has no commit.
 	if a.commit != "" {
-		body.Commit = &a.commit
+		body.Sha = &a.commit
 	}
 	writeJSON(w, http.StatusOK, body)
 }

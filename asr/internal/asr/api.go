@@ -98,8 +98,9 @@ func NewRouter(d Deps) http.Handler {
 		if d.Version != "" {
 			body.Version = &d.Version
 		}
+		// Left nil, Sha encodes as null: an unstamped build says it has no commit.
 		if d.Commit != "" {
-			body.Commit = &d.Commit
+			body.Sha = &d.Commit
 		}
 		writeJSON(w, http.StatusOK, body)
 	})

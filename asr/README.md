@@ -289,6 +289,7 @@ GET  /v1/jobs/{id}/result    the transcript, fetched once; 410 once the payload 
 POST /v1/jobs/{id}/cancel    idempotent
 GET  /v1/models              what this deployment runs, and the audio it accepts
 GET  /healthz  /readyz       open; /readyz pings the database and reports the queue and the device
+                             /healthz answers status, version and sha (the full commit, or null)
 ```
 
 Its own database and its own role, provisioned separately:

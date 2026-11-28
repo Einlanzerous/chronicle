@@ -39,7 +39,7 @@ func runMCP(args []string) error {
 
 	err = mcp.RunStdio(ctx, mcp.StdioConfig{
 		BaseURL: cfg.URL, Token: cfg.Token,
-		Build: mcp.Build{Version: buildVersion(), Commit: commit},
+		Build: mcp.Build{Version: buildVersion(), Commit: buildCommit()},
 	})
 	// The client closing the stream, or a signal, is how this ends normally.
 	if err == nil || errors.Is(err, context.Canceled) {
@@ -74,7 +74,7 @@ func runMCPServe(args []string) error {
 		// an assertion issued for it is somebody's browser, and must not open
 		// a session here.
 		Verifier: cfaccess.New(cfg.CFAccessTeamDomain, cfg.Audiences()),
-		Build:    mcp.Build{Version: buildVersion(), Commit: commit},
+		Build:    mcp.Build{Version: buildVersion(), Commit: buildCommit()},
 		Logger:   logger,
 	})
 	if err != nil {

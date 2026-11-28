@@ -36,6 +36,38 @@ func testServer(t *testing.T) (*httptest.Server, *Store) {
 	return srv, s
 }
 
+// The body is the estate's version contract: `sha` is always present, the commit
+// on a stamped build and null otherwise. No database: /healthz has none.
+func TestHealthzReportsTheCommitAsSha(t *testing.T) {
+	const sha = "08679beff57e82e4749793b73bd7337bfeb796e8"
+	for name, tc := range map[string]struct{ commit, want string }{
+		"a stamped build":    {sha, `{"sha":"` + sha + `","status":"ok","version":"1.2.3"}`},
+		"an unstamped build": {"", `{"sha":null,"status":"ok","version":"1.2.3"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := NewRouter(Deps{Logger: discardLogger(), Version: "1.2.3", Commit: tc.commit})
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("healthz = %d, want 200", rec.Code)
+			}
+
+			// Through a map so the comparison sees every key, and only those.
+			var body map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("decode %q: %v", rec.Body, err)
+			}
+			got, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != tc.want {
+				t.Errorf("healthz = %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
 // submitReq builds a multipart submission. The audio part carries its own
 // Content-Type, which is the thing the 415 path turns on.
 func submitReq(t *testing.T, url, token, key, mediaType, sha string, audio []byte) *http.Request {

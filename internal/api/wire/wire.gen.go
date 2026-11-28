@@ -832,8 +832,9 @@ type GeneratedTier int
 
 // Health defines model for Health.
 type Health struct {
-	// Commit Absent on a build that was not stamped with one.
-	Commit  *string      `json:"commit,omitempty"`
+	// Sha The full commit the build was made from. Always present, and null on
+	// a build that was not stamped with one.
+	Sha     *string      `json:"sha"`
 	Status  HealthStatus `json:"status"`
 	Version string       `json:"version"`
 }
