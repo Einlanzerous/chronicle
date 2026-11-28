@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.0](https://github.com/Einlanzerous/chronicle/compare/mobile-v0.5.1...mobile-v0.6.0) (2026-11-28)
+
+
+### Features
+
+* **auth:** accept the estate MCP gateway's Access audience as MCP-only (SERV-266) ([#191](https://github.com/Einlanzerous/chronicle/issues/191)) ([9949000](https://github.com/Einlanzerous/chronicle/commit/99490001f5ccf86341ef8de66cf651e455bb41e9))
+
+
+### Bug Fixes
+
+* **healthz:** report sha instead of commit on chronicle and asr (SATL-117) ([#200](https://github.com/Einlanzerous/chronicle/issues/200)) ([f2b18ae](https://github.com/Einlanzerous/chronicle/commit/f2b18aeb11798829c79817705f2e7af7084c1cb7))
+
 ## [0.5.1](https://github.com/Einlanzerous/chronicle/compare/mobile-v0.5.0...mobile-v0.5.1) (2026-11-06)
 
 
