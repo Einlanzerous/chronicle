@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.35.1](https://github.com/Einlanzerous/chronicle/compare/v1.35.0...v1.35.1) (2026-11-28)
+
+
+### Bug Fixes
+
+* **healthz:** report sha instead of commit on chronicle and asr (SATL-117) ([#200](https://github.com/Einlanzerous/chronicle/issues/200)) ([f2b18ae](https://github.com/Einlanzerous/chronicle/commit/f2b18aeb11798829c79817705f2e7af7084c1cb7))
+
+
+### Maintenance
+
+* **mcp:** test that an unknown email on the gateway audience is refused (CHRN-172) ([#198](https://github.com/Einlanzerous/chronicle/issues/198)) ([29c45c0](https://github.com/Einlanzerous/chronicle/commit/29c45c0cdcdf11d8f215425617a72060d2d6a05a))
+
 ## [1.35.0](https://github.com/Einlanzerous/chronicle/compare/v1.34.0...v1.35.0) (2026-11-23)
 
 
