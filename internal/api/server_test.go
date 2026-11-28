@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -10,6 +11,8 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/Einlanzerous/chronicle/internal/api/apitest"
 )
 
 func discardLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
@@ -153,6 +156,36 @@ func TestHealthzIsDependencyFree(t *testing.T) {
 	// wrong remedy for Postgres being down.
 	if rec.Code != http.StatusOK {
 		t.Errorf("healthz with a dead database = %d, want 200", rec.Code)
+	}
+}
+
+// The body is the estate's version contract: `sha` is always present, the commit
+// on a stamped build and null otherwise.
+func TestHealthzReportsTheCommitAsSha(t *testing.T) {
+	const sha = "08679beff57e82e4749793b73bd7337bfeb796e8"
+	for name, tc := range map[string]struct{ commit, want string }{
+		"a stamped build":    {sha, `{"sha":"` + sha + `","status":"ok","version":"1.2.3"}`},
+		"an unstamped build": {"", `{"sha":null,"status":"ok","version":"1.2.3"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := NewRouter(Deps{Logger: discardLogger(), Version: "1.2.3", Commit: tc.commit})
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+			apitest.Conform(t, "getHealthz", rec)
+
+			// Through a map so the comparison sees every key, and only those.
+			var body map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("decode %q: %v", rec.Body, err)
+			}
+			got, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != tc.want {
+				t.Errorf("healthz = %s, want %s", got, tc.want)
+			}
+		})
 	}
 }
 

@@ -2716,16 +2716,20 @@ components:
 
     Health:
       type: object
-      required: [status, version]
+      required: [status, version, sha]
       properties:
         status:
           type: string
           enum: [ok]
         version:
           type: string
-        commit:
+        sha:
           type: string
-          description: Absent on a build that was not stamped with one.
+          nullable: true
+          pattern: "^[0-9a-f]{40}$"
+          description: |
+            The full commit the build was made from. Always present, and null on
+            a build that was not stamped with one.
 
     Readiness:
       type: object

@@ -108,7 +108,9 @@ type Failure struct {
 
 // Health defines model for Health.
 type Health struct {
-	Commit *string `json:"commit,omitempty"`
+	// Sha the full commit the build was made from. Always present, and null on
+	// a build that was not stamped with one.
+	Sha *string `json:"sha"`
 
 	// Status Example: ok
 	Status  string  `json:"status"`
