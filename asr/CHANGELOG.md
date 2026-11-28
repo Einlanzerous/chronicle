@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.4](https://github.com/Einlanzerous/chronicle/compare/asr-v0.1.3...asr-v0.1.4) (2026-11-28)
+
+
+### Bug Fixes
+
+* **healthz:** report sha instead of commit on chronicle and asr (SATL-117) ([#200](https://github.com/Einlanzerous/chronicle/issues/200)) ([f2b18ae](https://github.com/Einlanzerous/chronicle/commit/f2b18aeb11798829c79817705f2e7af7084c1cb7))
+
 ## [0.1.3](https://github.com/Einlanzerous/chronicle/compare/asr-v0.1.2...asr-v0.1.3) (2026-10-17)
 
 
