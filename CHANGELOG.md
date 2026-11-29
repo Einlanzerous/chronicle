@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.35.2](https://github.com/Einlanzerous/chronicle/compare/v1.35.1...v1.35.2) (2026-11-29)
+
+
+### Maintenance
+
+* **main:** release asr 0.1.4 ([#201](https://github.com/Einlanzerous/chronicle/issues/201)) ([535206a](https://github.com/Einlanzerous/chronicle/commit/535206a5bf067aded359d80e6c874866a4d455ae))
+* **main:** release mobile 0.6.0 ([#192](https://github.com/Einlanzerous/chronicle/issues/192)) ([cb32862](https://github.com/Einlanzerous/chronicle/commit/cb32862088812fce95052e222e1f218c7b886c7b))
+
 ## [1.35.1](https://github.com/Einlanzerous/chronicle/compare/v1.35.0...v1.35.1) (2026-11-28)
 
 
