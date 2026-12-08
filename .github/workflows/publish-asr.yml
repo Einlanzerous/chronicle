@@ -44,12 +44,11 @@ concurrency:
 jobs:
   image:
     name: build and push estate-asr
-    # The whisper.cpp stages compile from source against a pinned Vulkan SDK
-    # with cmake -j $(nproc); this is the box with the cores, and the runner is
-    # online. Not load-bearing, because of the registry cache below: if the
-    # runner is down the workflow can be pointed at ubuntu-latest and runs
-    # slowly rather than not at all. CHRN-83 moves the other workflows here.
-    runs-on: [self-hosted, Linux, X64]
+    # GitHub-hosted because this repository is public: a self-hosted runner on a
+    # public repository can be targeted by a fork's pull request (CHRN-175). The
+    # whisper.cpp stages compile from source and are slow on a hosted runner
+    # when cold; the registry cache below is what keeps most builds short.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
