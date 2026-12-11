@@ -122,7 +122,8 @@ not code it ships. Mount them at `/opt/whisper/models`.
 ## Publish
 
 The image is **`ghcr.io/einlanzerous/estate-asr`**, built by
-`.github/workflows/publish-asr.yml` on the repository's own runner:
+`.github/workflows/publish-asr.yml` on a
+GitHub-hosted runner:
 
 | trigger | tags |
 |---|---|

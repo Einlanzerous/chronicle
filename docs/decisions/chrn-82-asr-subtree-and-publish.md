@@ -298,6 +298,8 @@ decision:
   not load-bearing — if the runner is down, the workflow runs on
   `ubuntu-latest` slowly rather than not at all, and CHRN-83 moves the rest of
   the workflows on its own schedule.
+  *Superseded by CHRN-175:* the repository is public, so this workflow now
+  runs on `ubuntu-latest`.
 
 **What the image is does not change.** The ENTRYPOINT stays `whisper-cli`,
 the pins stay the pins, the stages stay the stages, and
