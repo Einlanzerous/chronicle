@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.35.4](https://github.com/Einlanzerous/chronicle/compare/v1.35.3...v1.35.4) (2026-12-12)
+
+
+### Maintenance
+
+* **mcp:** document the MCP tools and what each costs (CHRN-168) ([#207](https://github.com/Einlanzerous/chronicle/issues/207)) ([2089f99](https://github.com/Einlanzerous/chronicle/commit/2089f996bf577f9b7aa07b112d5411fbb12a3fff))
+
 ## [1.35.3](https://github.com/Einlanzerous/chronicle/compare/v1.35.2...v1.35.3) (2026-12-12)
 
 
