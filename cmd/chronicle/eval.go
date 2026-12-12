@@ -107,6 +107,10 @@ func runEval(args []string) error {
 	// path that happens to exist relative to the shell.
 	res := eval.Resolver{Files: os.DirFS(filepath.Dir(*labelsPath))}
 
+	// The page tree the real stratum's catalogue is built from (CHRN-174). Nil
+	// for the synthetic stratum, which reads its pages from the fixture.
+	var pages catalogue.PageLister
+
 	// The corpus is opened only when a real label needs it, which is what lets
 	// `--stratum synthetic` run on a machine with no database and no
 	// environment at all — including a CI runner.
@@ -137,6 +141,20 @@ func runEval(args []string) error {
 				"      The score is unaffected; the boundary is not being exercised.\n\n", actual, role)
 		}
 		res.Corpus = tier1
+
+		// PAGES COME FROM THE MAIN ROLE, as serve's do: chronicle_tier1 cannot
+		// read tier2.pages. Read only, and only when the corpus was opened as
+		// the other role.
+		pageStore := store.New(pool)
+		if cfg.Tier1IsSeparate() {
+			main, err := store.ConnectWithRetry(ctx, cfg.DatabaseURL, 30*time.Second)
+			if err != nil {
+				return err
+			}
+			defer main.Close()
+			pageStore = store.New(main)
+		}
+		pages = pageStore
 	}
 
 	resolution := res.ResolveAll(ctx, labels)
@@ -161,7 +179,7 @@ func runEval(args []string) error {
 			"or pass --allow-moved-pins to take this run as a new baseline", len(moved))
 	}
 
-	rt, err := newRouter(ctx, filepath.Dir(*labelsPath), want)
+	rt, err := newRouter(ctx, filepath.Dir(*labelsPath), want, pages)
 	if err != nil {
 		return err
 	}
@@ -251,7 +269,7 @@ func (e evalRouter) Route(ctx context.Context, it eval.Item) (scribe.Outcome, er
 // one, so `--stratum synthetic` works on a machine with no database and no
 // environment — and a router built from the full config would undo exactly
 // that, failing a synthetic run by naming the database instead of the model.
-func newRouter(ctx context.Context, labelsDir string, want eval.Stratum) (evalRouter, error) {
+func newRouter(ctx context.Context, labelsDir string, want eval.Stratum, pages catalogue.PageLister) (evalRouter, error) {
 	cfg, err := config.LoadScribe()
 	if err != nil {
 		return evalRouter{}, err
@@ -305,7 +323,7 @@ func newRouter(ctx context.Context, labelsDir string, want eval.Stratum) (evalRo
 			// batch and nothing outlives it, which is how CHRN-31's "cache
 			// briefly for a batch run, but never across runs" is satisfied by
 			// construction rather than by a TTL somebody has to trust.
-			cat, err = catalogue.NewLive(sw).Fetch(ctx)
+			cat, err = catalogue.NewLive(sw, pages).Fetch(ctx)
 		}
 	}
 

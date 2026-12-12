@@ -3,6 +3,7 @@ package catalogue
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -30,7 +31,7 @@ func live(t *testing.T, projects ...map[string]any) *Live {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewLive(c)
+	return NewLive(c, fakePages{})
 }
 
 func p(key, name, desc string) map[string]any {
@@ -67,7 +68,7 @@ func TestAProjectAddedSinceTheLastRunIsADestination(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l := NewLive(c)
+	l := NewLive(c, fakePages{})
 
 	if fetch(t, l).HasProject("CANT") {
 		t.Fatal("the new project existed before it was created")
@@ -145,7 +146,7 @@ func TestAgainstTheLiveSwitchyard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := NewLive(c).Fetch(context.Background())
+	s, err := NewLive(c, fakePages{}).Fetch(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,5 +268,39 @@ func TestALowercaseKeyIsNotOfferedAsADestination(t *testing.T) {
 func TestAListOfOnlyLowercaseKeysIsRefused(t *testing.T) {
 	if _, err := live(t, p("chrn", "Chronicle", "x")).Fetch(context.Background()); err == nil {
 		t.Fatal("a catalogue with no usable project was returned rather than refused")
+	}
+}
+
+type fakePages struct {
+	paths []string
+	err   error
+}
+
+func (f fakePages) ListPagePaths(context.Context) ([]string, error) { return f.paths, f.err }
+
+// CHRN-174: the pages the accept check and the prompt read are the live tree.
+func TestThePageTreeIsInTheCatalogue(t *testing.T) {
+	l := live(t, p("CHRN", "Chronicle", "notes"))
+	empty := fetch(t, l)
+
+	l.pages = fakePages{paths: []string{"workshop", "workshop/dinghy"}}
+	s := fetch(t, l)
+	if !s.HasPage("workshop/dinghy") || s.HasPage("workshop/other") {
+		t.Fatalf("pages = %v", s.Pages)
+	}
+	if !strings.Contains(s.RenderPages(), "- workshop/dinghy") {
+		t.Fatalf("the prompt does not offer the page: %q", s.RenderPages())
+	}
+	if s.SHA256() == empty.SHA256() {
+		t.Fatal("the catalogue hash did not move when the pages did")
+	}
+}
+
+// A tree that could not be read is not an empty tree.
+func TestAFailedPageReadFailsTheFetch(t *testing.T) {
+	l := live(t, p("CHRN", "Chronicle", "notes"))
+	l.pages = fakePages{err: errors.New("the database did not answer")}
+	if _, err := l.Fetch(context.Background()); err == nil {
+		t.Fatal("a catalogue was returned with its page half unread")
 	}
 }
