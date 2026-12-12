@@ -300,7 +300,7 @@ func TestThePageTreeIsInTheCatalogue(t *testing.T) {
 func TestAFailedPageReadFailsTheFetch(t *testing.T) {
 	l := live(t, p("CHRN", "Chronicle", "notes"))
 	l.pages = fakePages{err: errors.New("the database did not answer")}
-	if _, err := l.Fetch(context.Background()); err == nil {
-		t.Fatal("a catalogue was returned with its page half unread")
+	if _, err := l.Fetch(context.Background()); !errors.Is(err, ErrPages) {
+		t.Fatalf("err = %v, want ErrPages", err)
 	}
 }

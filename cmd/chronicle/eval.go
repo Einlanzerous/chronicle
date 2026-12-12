@@ -146,7 +146,7 @@ func runEval(args []string) error {
 		// read tier2.pages. Read only, and only when the corpus was opened as
 		// the other role.
 		pageStore := store.New(pool)
-		if cfg.Tier1IsSeparate() {
+		if cfg.Tier1IsSeparate() && !*dryRun {
 			main, err := store.ConnectWithRetry(ctx, cfg.DatabaseURL, 30*time.Second)
 			if err != nil {
 				return err

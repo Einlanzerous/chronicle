@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -71,6 +72,10 @@ var notASentenceEnd = map[string]bool{
 	"mr": true, "ms": true, "mrs": true, "dr": true, "st": true, "jr": true, "sr": true,
 }
 
+// ErrPages marks a Fetch that failed on the page half, so a caller can name the
+// database and not Switchyard as what is failing.
+var ErrPages = errors.New("catalogue: list pages")
+
 // NewLive wraps a Switchyard client and the page tree. Both are required, so
 // that no composition can leave the pages out by saying nothing.
 func NewLive(sw *switchyard.Client, pages PageLister) *Live { return &Live{sw: sw, pages: pages} }
@@ -134,7 +139,7 @@ func (l *Live) Fetch(ctx context.Context) (*Snapshot, error) {
 	// path.
 	paths, err := l.pages.ListPagePaths(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("catalogue: list pages: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrPages, err)
 	}
 	s.Pages = append(s.Pages, paths...)
 	s.sha = contentHash(s.Projects, s.Pages)
