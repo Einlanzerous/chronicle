@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.5](https://github.com/Einlanzerous/chronicle/compare/asr-v0.1.4...asr-v0.1.5) (2026-12-12)
+
+
+### Maintenance
+
+* **ci:** build estate-asr on a GitHub-hosted runner (CHRN-175) ([#203](https://github.com/Einlanzerous/chronicle/issues/203)) ([e0a55dd](https://github.com/Einlanzerous/chronicle/commit/e0a55ddf0ce759bba8687322d7941a274fe3f4a6))
+
 ## [0.1.4](https://github.com/Einlanzerous/chronicle/compare/asr-v0.1.3...asr-v0.1.4) (2026-11-28)
 
 
