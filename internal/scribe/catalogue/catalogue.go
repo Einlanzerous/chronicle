@@ -173,8 +173,8 @@ func (s *Snapshot) HasProject(key string) bool {
 // HasPage reports whether a page path exists exactly. Half of
 // scribe.Catalogue.
 //
-// Answers false to everything while Pages is empty, which is the state until
-// CHRN-37 and is the correct answer rather than a gap: there is nowhere for a
+// Answers false to everything while Pages is empty, as on a wiki with no pages
+// yet, which is the correct answer rather than a gap: there is nowhere for a
 // note to hang.
 func (s *Snapshot) HasPage(path string) bool {
 	for _, p := range s.Pages {

@@ -286,7 +286,7 @@ func TestEvalRefusesTheRealStratumWithoutTheLiveCatalogue(t *testing.T) {
 	t.Setenv("CHRONICLE_SWITCHYARD_URL", "")
 	t.Setenv("CHRONICLE_SWITCHYARD_TOKEN", "")
 
-	_, err := newRouter(context.Background(), "../../docs/eval", eval.StratumReal)
+	_, err := newRouter(context.Background(), "../../docs/eval", eval.StratumReal, nil)
 	if err == nil || !strings.Contains(err.Error(), "CHRN-31") {
 		t.Fatalf("err = %v, want it to name CHRN-31", err)
 	}
@@ -304,7 +304,7 @@ func TestAScoredRunMustNameAStratum(t *testing.T) {
 	t.Setenv("CHRONICLE_SWITCHYARD_TOKEN", "tok")
 
 	// Configured for the live catalogue, so nothing else can be the complaint.
-	_, err := newRouter(context.Background(), "../../docs/eval", "")
+	_, err := newRouter(context.Background(), "../../docs/eval", "", nil)
 	if err == nil {
 		t.Fatal("a scored run with no stratum was accepted")
 	}
@@ -314,7 +314,7 @@ func TestAScoredRunMustNameAStratum(t *testing.T) {
 	// And the synthetic path still works without any Switchyard config at all.
 	t.Setenv("CHRONICLE_SWITCHYARD_URL", "")
 	t.Setenv("CHRONICLE_SWITCHYARD_TOKEN", "")
-	if _, err := newRouter(context.Background(), "../../docs/eval", eval.StratumSynthetic); err != nil {
+	if _, err := newRouter(context.Background(), "../../docs/eval", eval.StratumSynthetic, nil); err != nil {
 		t.Fatalf("the synthetic path needs no Switchyard: %v", err)
 	}
 }

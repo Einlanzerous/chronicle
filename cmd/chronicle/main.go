@@ -650,52 +650,11 @@ func runServe(args []string) error {
 			"remedy", "set CHRONICLE_SWITCHYARD_URL and CHRONICLE_SWITCHYARD_TOKEN, or unset it")
 	}
 	if cfg.ScribeEnabled() && cfg.SwitchyardConfigured() {
-		proposer, err := scribe.Proposer("ollama", cfg.ScribeModel, prompt.Version)
-		if err != nil {
-			return err
-		}
-		triager, err = triage.New(triage.Options{
-			Store: st,
-			// PROPOSALS ARE READ THROUGH THE TIER-1 STORE, on the tier-1 pool.
-			// The accept writes tier 2 through `st`. The two never share a
-			// transaction, and cannot: they connect as different roles.
-			Tier1:        tier1,
-			Tickets:      sw,
-			Catalogue:    catalogue.NewLive(sw),
-			Logger:       logger,
-			Proposer:     proposer,
-			PreacceptMin: cfg.ScribePreacceptMin,
-		})
+		triager, proposals, err = buildTriage(cfg, st, tier1, sw, transcriber != nil, logger)
 		if err != nil {
 			return err
 		}
 		deps.Triage = triager
-		logger.Info("triage enabled", "proposer", proposer,
-			"switchyard", cfg.SwitchyardURL, "preaccept_min", cfg.ScribePreacceptMin)
-
-		// THE PROPOSAL PUMP (CHRN-126) — what makes the surface above have
-		// something to read. Built in this block and nowhere else, so there is
-		// no state in which triage reads proposals and nothing writes them.
-		//
-		// The transcription gate is on exactly when a transcription pump was
-		// built, NOT when TranscriptionEnabled is true: the pump only exists
-		// inside the audio-directory block, and with no pump a `captured` memo
-		// would hold routing off forever (⚖2).
-		proposals, err = pump.New(pump.Options{
-			Store:             tier1,
-			Catalogue:         catalogue.NewLive(sw),
-			Logger:            logger,
-			OllamaURL:         cfg.ScribeOllamaURL,
-			Model:             cfg.ScribeModel,
-			MaxAttempts:       cfg.ScribeMaxAttempts,
-			TranscriptionGate: transcriber != nil,
-		})
-		if err != nil {
-			return err
-		}
-		if proposals.Proposer() != proposer {
-			return fmt.Errorf("the scribe pump would write under %q and triage reads %q", proposals.Proposer(), proposer)
-		}
 	} else {
 		// Said out loud. Without it, memos are transcribed and routed and then
 		// sit in `transcribed` forever with nothing to accept them, and the
@@ -867,6 +826,64 @@ func runServe(args []string) error {
 	err = api.Serve(ctx, srv, cfg.ShutdownGrace, logger)
 	watching.Wait()
 	return err
+}
+
+// buildTriage is the half of serve's composition that routes memos and lands
+// them: the triage service and the proposal pump. A function so a test can
+// build exactly what serve builds (CHRN-174).
+func buildTriage(cfg config.Config, st *store.Store, tier1 *store.Tier1Store, sw *switchyard.Client,
+	transcribing bool, logger *slog.Logger) (*triage.Service, *pump.Pump, error) {
+	proposer, err := scribe.Proposer("ollama", cfg.ScribeModel, prompt.Version)
+	if err != nil {
+		return nil, nil, err
+	}
+	// ONE CATALOGUE SOURCE for the accept check and the router's prompt, so
+	// the two cannot see different page trees (CHRN-174). Pages come through
+	// `st`, on the main pool: the tier-1 role cannot read them.
+	routes := catalogue.NewLive(sw, st)
+
+	triager, err := triage.New(triage.Options{
+		Store: st,
+		// PROPOSALS ARE READ THROUGH THE TIER-1 STORE, on the tier-1 pool.
+		// The accept writes tier 2 through `st`. The two never share a
+		// transaction, and cannot: they connect as different roles.
+		Tier1:        tier1,
+		Tickets:      sw,
+		Catalogue:    routes,
+		Logger:       logger,
+		Proposer:     proposer,
+		PreacceptMin: cfg.ScribePreacceptMin,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	logger.Info("triage enabled", "proposer", proposer,
+		"switchyard", cfg.SwitchyardURL, "preaccept_min", cfg.ScribePreacceptMin)
+
+	// THE PROPOSAL PUMP (CHRN-126) — what makes the surface above have
+	// something to read. Built in this function and nowhere else, so there is
+	// no state in which triage reads proposals and nothing writes them.
+	//
+	// The transcription gate is on exactly when a transcription pump was
+	// built, NOT when TranscriptionEnabled is true: the pump only exists
+	// inside the audio-directory block, and with no pump a `captured` memo
+	// would hold routing off forever (⚖2).
+	proposals, err := pump.New(pump.Options{
+		Store:             tier1,
+		Catalogue:         routes,
+		Logger:            logger,
+		OllamaURL:         cfg.ScribeOllamaURL,
+		Model:             cfg.ScribeModel,
+		MaxAttempts:       cfg.ScribeMaxAttempts,
+		TranscriptionGate: transcribing,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	if proposals.Proposer() != proposer {
+		return nil, nil, fmt.Errorf("the scribe pump would write under %q and triage reads %q", proposals.Proposer(), proposer)
+	}
+	return triager, proposals, nil
 }
 
 // buildResolver assembles the reference resolver from whatever upstreams the

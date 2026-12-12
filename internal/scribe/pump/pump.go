@@ -357,7 +357,11 @@ func (p *Pump) Tick(ctx context.Context) Report {
 			return rep
 		}
 		rep.Outage = true
-		p.sayOutage(ctx, "switchyard", err)
+		upstream := "switchyard"
+		if errors.Is(err, catalogue.ErrPages) {
+			upstream = "database"
+		}
+		p.sayOutage(ctx, upstream, err)
 		return rep
 	}
 	r, err := router.New(router.Options{BaseURL: p.ollamaURL, Model: p.model,

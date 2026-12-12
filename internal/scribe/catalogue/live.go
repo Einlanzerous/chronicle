@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -13,8 +14,8 @@ import (
 	"github.com/Einlanzerous/chronicle/internal/switchyard"
 )
 
-// Live turns Switchyard's live project list into a Snapshot, which is CHRN-31's
-// half of "read the live project list, do not hardcode it".
+// Live builds a Snapshot from the two live lists a destination can come from:
+// Switchyard's projects (CHRN-31) and Chronicle's own page tree (CHRN-174).
 //
 // A ROUTER WITH A STALE CATALOGUE routes today's memo into last month's
 // structure, and the error is invisible because the destination it picked does
@@ -26,17 +27,22 @@ import (
 // HTTP, pagination and which projects are live; this one knows what a PROMPT
 // needs — a budget, a stable order, and a hash the eval report can record.
 //
-// THE PAGE HALF IS NOT HERE. CHRN-31's second `Done when` — a page renamed is
-// not offered under its old path — needs a page tree, and there is none until
-// CHRN-37 in E5. Pages come back empty, which scribe.Reconcile already treats
-// as the ordinary case rather than a special one.
+// THE NOTE HALF IS NOT HERE (CHRN-176). A live note list is not a fetch — it is
+// retrieval over the corpus for a given memo (CHRN-36 §7 points at CHRN-41),
+// and a Fetch that returned every note would not fit a prompt. Notes come back
+// empty and stage 2 treats that as the ordinary case.
+type Live struct {
+	sw    *switchyard.Client
+	pages PageLister
+}
+
+// PageLister is the page tree as a catalogue reads it: every path, sorted.
 //
-// NEITHER IS THE NOTE HALF, for a different reason. The page tree now exists,
-// but a live note list is not a fetch — it is retrieval over the corpus for a
-// given memo (CHRN-36 §7 points at CHRN-41), and a Fetch that returned every
-// note would not fit a prompt. Notes come back empty and stage 2 treats that
-// as the ordinary case too.
-type Live struct{ sw *switchyard.Client }
+// *store.Store on the MAIN pool satisfies it. The tier-1 role cannot read
+// tier2.pages, so a Tier1Store cannot and must not.
+type PageLister interface {
+	ListPagePaths(ctx context.Context) ([]string, error)
+}
 
 // maxDescription is the per-project prompt budget, and it is A NUMBER SOMEBODY
 // CHOSE.
@@ -66,8 +72,13 @@ var notASentenceEnd = map[string]bool{
 	"mr": true, "ms": true, "mrs": true, "dr": true, "st": true, "jr": true, "sr": true,
 }
 
-// NewLive wraps a Switchyard client.
-func NewLive(sw *switchyard.Client) *Live { return &Live{sw: sw} }
+// ErrPages marks a Fetch that failed on the page half, so a caller can name the
+// database and not Switchyard as what is failing.
+var ErrPages = errors.New("catalogue: list pages")
+
+// NewLive wraps a Switchyard client and the page tree. Both are required, so
+// that no composition can leave the pages out by saying nothing.
+func NewLive(sw *switchyard.Client, pages PageLister) *Live { return &Live{sw: sw, pages: pages} }
 
 // Fetch reads the live catalogue.
 func (l *Live) Fetch(ctx context.Context) (*Snapshot, error) {
@@ -121,7 +132,17 @@ func (l *Live) Fetch(ctx context.Context) (*Snapshot, error) {
 	// order", which varies the prompt between runs for no reason and puts a
 	// spurious difference in the catalogue hash the report records.
 	sort.Slice(s.Projects, func(i, j int) bool { return s.Projects[i].Key < s.Projects[j].Key })
-	s.sha = contentHash(s.Projects)
+
+	// A FAILED READ FAILS THE FETCH. An empty page list is a true statement
+	// about a new wiki and a false one about a database that did not answer,
+	// and the second would clear every page_path with a reason that blames the
+	// path.
+	paths, err := l.pages.ListPagePaths(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrPages, err)
+	}
+	s.Pages = append(s.Pages, paths...)
+	s.sha = contentHash(s.Projects, s.Pages)
 	return s, nil
 }
 
@@ -130,10 +151,15 @@ func (l *Live) Fetch(ctx context.Context) (*Snapshot, error) {
 // Over the RENDERED CONTENT rather than the response bytes, so that a
 // Switchyard release adding a field, or reordering the list, does not read as a
 // catalogue change. What matters is what the model saw.
-func contentHash(ps []Project) string {
+func contentHash(ps []Project, pages []string) string {
 	h := sha256.New()
 	for _, p := range ps {
 		_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\n", p.Key, p.Name, p.Description)
+	}
+	// Nothing is written for an empty tree, so a hash recorded before pages
+	// were listed still names the same catalogue.
+	for _, p := range pages {
+		_, _ = fmt.Fprintf(h, "page\x00%s\n", p)
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
