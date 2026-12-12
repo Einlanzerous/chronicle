@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.35.3](https://github.com/Einlanzerous/chronicle/compare/v1.35.2...v1.35.3) (2026-12-12)
+
+
+### Bug Fixes
+
+* **triage:** offer the live page tree to routing and accept (CHRN-174) ([#206](https://github.com/Einlanzerous/chronicle/issues/206)) ([bfeecaf](https://github.com/Einlanzerous/chronicle/commit/bfeecafe94fa0ab515a69173dcc874f03a3acd17))
+
+
+### Maintenance
+
+* **ci:** build estate-asr on a GitHub-hosted runner (CHRN-175) ([#203](https://github.com/Einlanzerous/chronicle/issues/203)) ([e0a55dd](https://github.com/Einlanzerous/chronicle/commit/e0a55ddf0ce759bba8687322d7941a274fe3f4a6))
+* **main:** release asr 0.1.5 ([#205](https://github.com/Einlanzerous/chronicle/issues/205)) ([01691e8](https://github.com/Einlanzerous/chronicle/commit/01691e89b738faa12480a334c0f233baaaf44462))
+
 ## [1.35.2](https://github.com/Einlanzerous/chronicle/compare/v1.35.1...v1.35.2) (2026-11-29)
 
 
