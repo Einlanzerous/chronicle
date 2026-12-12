@@ -218,7 +218,8 @@ Without these the Traefik routers exist but nothing routes to them.
 ## The MCP server (CHRN-65)
 
 Two transports over one tool registry, both subcommands of this image and both
-**clients of the HTTP API** — neither reads `CHRONICLE_DATABASE_URL`.
+**clients of the HTTP API** — neither reads `CHRONICLE_DATABASE_URL`. The tools
+and what each costs are in [`docs/mcp.md`](../docs/mcp.md).
 
 ### `chronicle mcp` — stdio, the agent-attributed path
 
