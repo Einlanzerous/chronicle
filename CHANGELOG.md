@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.36.0](https://github.com/Einlanzerous/chronicle/compare/v1.35.3...v1.36.0) (2026-12-26)
+
+
+### Features
+
+* **tier1:** pass source_changed_at through from the wiki's page manifest (CHRN-181) ([#209](https://github.com/Einlanzerous/chronicle/issues/209)) ([4b88668](https://github.com/Einlanzerous/chronicle/commit/4b88668c011df2b639a72186dace1f098b566f13))
+
+
+### Maintenance
+
+* **mcp:** document the MCP tools and what each costs (CHRN-168) ([#207](https://github.com/Einlanzerous/chronicle/issues/207)) ([2089f99](https://github.com/Einlanzerous/chronicle/commit/2089f996bf577f9b7aa07b112d5411fbb12a3fff))
+
 ## [1.35.3](https://github.com/Einlanzerous/chronicle/compare/v1.35.2...v1.35.3) (2026-12-12)
 
 
