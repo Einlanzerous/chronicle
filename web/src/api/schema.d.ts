@@ -2680,12 +2680,24 @@ export interface components {
             path: string;
             /** @description From the generator's front matter, else the first heading, else the last path segment. */
             title: string;
+            /**
+             * Format: date-time
+             * @description When the thing the page describes last changed, from the
+             *     generator's `pages.json`. Absent when the manifest gives no date
+             *     for this path, and on every item when the corpus has no manifest or
+             *     one that cannot be read.
+             */
+            source_changed_at?: string;
         };
         Tier1PageList: {
             items: components["schemas"]["Tier1PageSummary"][];
             generated: components["schemas"]["Generated"];
         };
-        Tier1Page: components["schemas"]["Tier1PageSummary"] & {
+        Tier1Page: {
+            /** @description The corpus's own address for the page, without the `.md`. */
+            path: string;
+            /** @description From the generator's front matter, else the first heading, else the last path segment. */
+            title: string;
             /** @description The page's markdown, front matter removed. */
             body: string;
             /** @description The body rendered, safe to embed. */

@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -214,5 +215,61 @@ func TestAProposalCarriesTheChronicleMarking(t *testing.T) {
 	}
 	if g.Ref != nil || g.GeneratedAt != nil {
 		t.Errorf("a proposal invented a build ref or a time: %+v", g)
+	}
+}
+
+// CHRN-181: the list passes through the date the generator's pages.json gives
+// a page (SERV-495), and a corpus without a usable manifest lists as before.
+func TestTheListCarriesTheManifestsDates(t *testing.T) {
+	const manifest = `{"pages":[
+		{"path":"index","title":"The Imperial Construct","source_changed_at":null},
+		{"path":"services/chronicle","title":"chronicle","source_changed_at":"2026-12-26T04:32:09.000Z"},
+		{"path":"services/gone","title":"gone","source_changed_at":"2026-12-26T04:32:09.000Z"}
+	]}`
+	dated := time.Date(2026, 12, 26, 4, 32, 9, 0, time.UTC)
+
+	for name, tc := range map[string]struct {
+		manifest string // "" writes none
+		want     *time.Time
+	}{
+		"dated and undated": {manifest, &dated},
+		"no manifest":       {"", nil},
+		"truncated":         {`{"pages":[{"path":"services/chronicle"`, nil},
+		"bad date":          {`{"pages":[{"path":"services/chronicle","source_changed_at":"yesterday"}]}`, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			corpus := tier1Corpus(t, true)
+			if tc.manifest != "" {
+				if err := os.WriteFile(filepath.Join(corpus.Root(), "pages.json"), []byte(tc.manifest), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h, tok := tier1Router(t, corpus)
+			rec := tier1Get(h, tok, "/tier1/pages")
+			mustStatus(t, rec, http.StatusOK, "listTier1Pages")
+			got := decodeInto[wire.Tier1PageList](t, rec)
+			// The corpus, not the manifest, says which pages exist.
+			if len(got.Items) != 2 || got.Items[0].Path != "index" || got.Items[0].Title != "The Imperial Construct" ||
+				got.Items[1].Path != "services/chronicle" || got.Items[1].Title != "chronicle" {
+				t.Fatalf("items = %+v", got.Items)
+			}
+			if at := got.Items[0].SourceChangedAt; at != nil {
+				t.Errorf("an undated page carries %v", at)
+			}
+			switch at := got.Items[1].SourceChangedAt; {
+			case tc.want == nil && at != nil:
+				t.Errorf("source_changed_at = %v, want absent", at)
+			case tc.want != nil && (at == nil || !at.Equal(*tc.want)):
+				t.Errorf("source_changed_at = %v, want %v", at, tc.want)
+			}
+			// Absent means no key, not a null or a zero time.
+			want := 0
+			if tc.want != nil {
+				want = 1
+			}
+			if n := strings.Count(rec.Body.String(), `"source_changed_at"`); n != want {
+				t.Errorf("source_changed_at appears %d times, want %d: %s", n, want, rec.Body)
+			}
+		})
 	}
 }

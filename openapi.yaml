@@ -4395,6 +4395,14 @@ components:
         title:
           type: string
           description: From the generator's front matter, else the first heading, else the last path segment.
+        source_changed_at:
+          type: string
+          format: date-time
+          description: |
+            When the thing the page describes last changed, from the
+            generator's `pages.json`. Absent when the manifest gives no date
+            for this path, and on every item when the corpus has no manifest or
+            one that cannot be read.
 
     Tier1PageList:
       type: object
@@ -4408,20 +4416,26 @@ components:
         generated:
           $ref: "#/components/schemas/Generated"
 
+    # path and title are Tier1PageSummary's, written out rather than composed
+    # from it: the summary's source_changed_at is the list's alone.
     Tier1Page:
-      allOf:
-        - $ref: "#/components/schemas/Tier1PageSummary"
-        - type: object
-          required: [body, html, generated]
-          properties:
-            body:
-              type: string
-              description: The page's markdown, front matter removed.
-            html:
-              type: string
-              description: The body rendered, safe to embed.
-            generated:
-              $ref: "#/components/schemas/Generated"
+      type: object
+      required: [path, title, body, html, generated]
+      properties:
+        path:
+          type: string
+          description: The corpus's own address for the page, without the `.md`.
+        title:
+          type: string
+          description: From the generator's front matter, else the first heading, else the last path segment.
+        body:
+          type: string
+          description: The page's markdown, front matter removed.
+        html:
+          type: string
+          description: The body rendered, safe to embed.
+        generated:
+          $ref: "#/components/schemas/Generated"
 
     NoteTombstone:
       type: object

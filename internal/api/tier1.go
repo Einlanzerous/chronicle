@@ -110,9 +110,19 @@ func (a *api) ListTier1Pages(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// Unlike the build stamp, a broken manifest is logged and not a 500: the
+	// dates are an annotation, and the list is what the tree is drawn from.
+	dates, err := a.estate.SourceDates()
+	if err != nil {
+		a.logger.WarnContext(r.Context(), "tier-1 page manifest unreadable; listing without dates", "error", err)
+	}
 	items := make([]wire.Tier1PageSummary, 0, len(pages))
 	for _, p := range pages {
-		items = append(items, wire.Tier1PageSummary{Path: p.Path, Title: p.Title})
+		item := wire.Tier1PageSummary{Path: p.Path, Title: p.Title}
+		if at, ok := dates[p.Path]; ok {
+			item.SourceChangedAt = &at
+		}
+		items = append(items, item)
 	}
 	writeJSON(w, http.StatusOK, wire.Tier1PageList{Items: items, Generated: generated})
 }

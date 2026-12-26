@@ -59,6 +59,9 @@ var (
 // deploy generated the corpus, and when.
 const buildFile = "build.json"
 
+// manifestFile is the generator's page manifest (SERV-495), beside buildFile.
+const manifestFile = "pages.json"
+
 // maxPage bounds a single page read. The corpus is generated and trusted, but
 // a bound turns "somebody pointed the mount at the wrong directory" into an
 // error naming the file rather than a multi-gigabyte response.
@@ -124,6 +127,45 @@ func (c *Corpus) Build() (b Build, ok bool, err error) {
 		return Build{}, false, fmt.Errorf("estatewiki: parse %s: %w", buildFile, err)
 	}
 	return b, true, nil
+}
+
+// SourceDates reads the generator's page manifest and returns, by page path,
+// when each page's subject last changed. A page the manifest does not name, or
+// dates as null, has no entry. A corpus with no manifest (generated before
+// SERV-495) has no dates and no error. A manifest that is there and cannot be
+// read or parsed is an error with no dates at all: none of a broken file is
+// believed. The manifest decides nothing about which pages exist; List does.
+func (c *Corpus) SourceDates() (map[string]time.Time, error) {
+	info, err := fs.Stat(c.fsys, manifestFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("estatewiki: stat %s: %w", manifestFile, err)
+	}
+	if info.Size() > maxPage {
+		return nil, fmt.Errorf("estatewiki: %s is %d bytes, over the %d-byte bound", manifestFile, info.Size(), maxPage)
+	}
+	raw, err := fs.ReadFile(c.fsys, manifestFile)
+	if err != nil {
+		return nil, fmt.Errorf("estatewiki: read %s: %w", manifestFile, err)
+	}
+	var manifest struct {
+		Pages []struct {
+			Path            string     `json:"path"`
+			SourceChangedAt *time.Time `json:"source_changed_at"`
+		} `json:"pages"`
+	}
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		return nil, fmt.Errorf("estatewiki: parse %s: %w", manifestFile, err)
+	}
+	dates := make(map[string]time.Time, len(manifest.Pages))
+	for _, p := range manifest.Pages {
+		if p.SourceChangedAt != nil && !p.SourceChangedAt.IsZero() {
+			dates[p.Path] = *p.SourceChangedAt
+		}
+	}
+	return dates, nil
 }
 
 // Summary is a page as the list carries it.
