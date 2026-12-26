@@ -2123,6 +2123,12 @@ type Tier1PageSummary struct {
 	// Path The corpus's own address for the page, without the `.md`.
 	Path string `json:"path"`
 
+	// SourceChangedAt When the thing the page describes last changed, from the
+	// generator's `pages.json`. Absent when the manifest gives no date
+	// for this path, and on every item when the corpus has no manifest or
+	// one that cannot be read.
+	SourceChangedAt *time.Time `json:"source_changed_at,omitempty"`
+
 	// Title From the generator's front matter, else the first heading, else the last path segment.
 	Title string `json:"title"`
 }

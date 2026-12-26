@@ -15,6 +15,7 @@ class Tier1PageSummary {
   Tier1PageSummary({
     required this.path,
     required this.title,
+    this.sourceChangedAt,
   });
 
   /// The corpus's own address for the page, without the `.md`.
@@ -23,24 +24,40 @@ class Tier1PageSummary {
   /// From the generator's front matter, else the first heading, else the last path segment.
   String title;
 
+  /// When the thing the page describes last changed, from the generator's `pages.json`. Absent when the manifest gives no date for this path, and on every item when the corpus has no manifest or one that cannot be read. 
+  ///
+  /// Please note: This property should have been non-nullable! Since the specification file
+  /// does not include a default value (using the "default:" property), however, the generated
+  /// source code must fall back to having a nullable type.
+  /// Consider adding a "default:" property in the specification file to hide this note.
+  ///
+  DateTime? sourceChangedAt;
+
   @override
   bool operator ==(Object other) => identical(this, other) || other is Tier1PageSummary &&
     other.path == path &&
-    other.title == title;
+    other.title == title &&
+    other.sourceChangedAt == sourceChangedAt;
 
   @override
   int get hashCode =>
     // ignore: unnecessary_parenthesis
     (path.hashCode) +
-    (title.hashCode);
+    (title.hashCode) +
+    (sourceChangedAt == null ? 0 : sourceChangedAt!.hashCode);
 
   @override
-  String toString() => 'Tier1PageSummary[path=$path, title=$title]';
+  String toString() => 'Tier1PageSummary[path=$path, title=$title, sourceChangedAt=$sourceChangedAt]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
       json[r'path'] = this.path;
       json[r'title'] = this.title;
+    if (this.sourceChangedAt != null) {
+      json[r'source_changed_at'] = this.sourceChangedAt!.toUtc().toIso8601String();
+    } else {
+      json[r'source_changed_at'] = null;
+    }
     return json;
   }
 
@@ -65,6 +82,7 @@ class Tier1PageSummary {
       return Tier1PageSummary(
         path: mapValueOfType<String>(json, r'path')!,
         title: mapValueOfType<String>(json, r'title')!,
+        sourceChangedAt: mapDateTime(json, r'source_changed_at', r''),
       );
     }
     return null;
