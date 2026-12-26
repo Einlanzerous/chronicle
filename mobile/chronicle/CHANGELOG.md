@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/Einlanzerous/chronicle/compare/mobile-v0.6.0...mobile-v0.7.0) (2026-12-26)
+
+
+### Features
+
+* **tier1:** pass source_changed_at through from the wiki's page manifest (CHRN-181) ([#209](https://github.com/Einlanzerous/chronicle/issues/209)) ([4b88668](https://github.com/Einlanzerous/chronicle/commit/4b88668c011df2b639a72186dace1f098b566f13))
+
 ## [0.6.0](https://github.com/Einlanzerous/chronicle/compare/mobile-v0.5.1...mobile-v0.6.0) (2026-11-28)
 
 
