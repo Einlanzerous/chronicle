@@ -55,7 +55,7 @@ esac
 pg() { docker run --rm --network host -i "$PG_IMAGE" "$@"; }
 
 own_pg=""
-cleanup() { [ -n "$own_pg" ] && docker rm -f "$own_pg" >/dev/null 2>&1; return 0; }
+cleanup() { [ -n "$own_pg" ] && docker rm -fv "$own_pg" >/dev/null 2>&1; return 0; }
 trap cleanup EXIT
 
 if [ -z "${SCHEMAGEN_SUPERUSER_DSN:-}" ]; then
@@ -66,6 +66,7 @@ if [ -z "${SCHEMAGEN_SUPERUSER_DSN:-}" ]; then
   own_pg="chronicle-schemagen-$$"
   own_pw="schemagen-throwaway-$$"
   docker run -d --rm --name "$own_pg" \
+    --mount type=tmpfs,destination=/var/lib/postgresql/data,tmpfs-size=512m \
     -e POSTGRES_USER=postgres \
     -e POSTGRES_PASSWORD="$own_pw" \
     -e POSTGRES_DB=postgres \
