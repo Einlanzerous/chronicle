@@ -175,8 +175,13 @@ func (r *Resident) Run(ctx context.Context) error {
 		maxBackoff  = 30 * time.Second
 		healthyRun  = time.Minute
 		standbyPoll = 2 * time.Second
+
+		// faultsBeforeError is how many short-lived children in a row make this
+		// an outage rather than a crash worth one warning.
+		faultsBeforeError = 3
 	)
 	backoff := minBackoff
+	faults := 0
 
 	r.Logger.Info("resident worker supervisor started",
 		"bin", r.Bin, "addr", r.Addr, "model", r.Model)
@@ -213,6 +218,7 @@ func (r *Resident) Run(ctx context.Context) error {
 			// length, a cancellation takes a person, the device lock takes a
 			// poll interval.
 			backoff = minBackoff
+			faults = 0
 			r.Logger.Info("the resident process was stopped and is being restarted",
 				"why", stopped, "model", model, "ran_for", ran.String())
 		} else {
@@ -221,9 +227,18 @@ func (r *Resident) Run(ctx context.Context) error {
 				// new fault, not a continuing one, so it does not inherit the
 				// backoff.
 				backoff = minBackoff
+				faults = 0
 			}
-			r.Logger.Warn("the resident process exited; restarting",
-				"model", model, "ran_for", ran.String(),
+			faults++
+			level, msg := slog.LevelWarn, "the resident process exited; restarting"
+			if faults >= faultsBeforeError {
+				// The healthcheck reads /healthz and stays green through this, so
+				// the log is what has to say it.
+				level = slog.LevelError
+				msg = "THE RESIDENT PROCESS KEEPS DYING; nothing is being transcribed. Restarting it again"
+			}
+			r.Logger.Log(ctx, level, msg,
+				"model", model, "ran_for", ran.String(), "consecutive", faults,
 				"backoff", backoff.String(), "error", errText(err))
 		}
 		if !sleep(ctx, backoff) {
@@ -309,10 +324,17 @@ func (r *Resident) runOnce(ctx context.Context, model string) (string, error) {
 	r.proc = cmd.Process
 	r.mu.Unlock()
 
-	waitCh := make(chan error, 1)
+	// CLOSED, never sent on, because more than one place below waits for the same
+	// exit. This was a channel holding one value: waitHealthy took it when the
+	// child died while starting, the wait after killProcess then blocked for ever,
+	// and the supervisor neither logged the death nor restarted anything
+	// (CHRN-183). waitErr is written before the close and read only after it.
+	var waitErr error
+	exited := make(chan struct{})
 	go func() {
+		defer close(exited)
 		pipes.Wait()
-		waitCh <- cmd.Wait()
+		waitErr = cmd.Wait()
 	}()
 
 	defer func() {
@@ -321,11 +343,15 @@ func (r *Resident) runOnce(ctx context.Context, model string) (string, error) {
 		r.mu.Unlock()
 	}()
 
-	if err := r.waitHealthy(ctx, waitCh); err != nil {
+	if err := r.waitHealthy(ctx, exited); err != nil {
 		// Killed with NO reason recorded, deliberately: a child that never
 		// became healthy is a fault, and the caller should price it as one.
 		r.killProcess("")
-		<-waitCh
+		<-exited
+		if errors.Is(err, errExitedEarly) {
+			// How it died is the useful half: "signal: illegal instruction".
+			err = fmt.Errorf("%w: %s", err, errText(waitErr))
+		}
 		return "", err
 	}
 
@@ -342,13 +368,13 @@ func (r *Resident) runOnce(ctx context.Context, model string) (string, error) {
 	defer gate.Stop()
 	for {
 		select {
-		case err := <-waitCh:
+		case <-exited:
 			// The reason is empty unless something in this process killed it,
 			// which is what tells a crash from a cancellation.
-			return r.stopReason(), err
+			return r.stopReason(), waitErr
 		case <-ctx.Done():
 			r.killProcess("asrd is shutting down")
-			<-waitCh
+			<-exited
 			return r.stopReason(), nil
 		case <-gate.C:
 			if r.Gate != nil && !r.Gate() && r.idle() {
@@ -358,12 +384,15 @@ func (r *Resident) runOnce(ctx context.Context, model string) (string, error) {
 				// of VRAM is not a standby.
 				r.Logger.Warn("lost the device lock; stopping the resident process")
 				r.killProcess("the device lock was lost")
-				<-waitCh
+				<-exited
 				return r.stopReason(), nil
 			}
 		}
 	}
 }
+
+// errExitedEarly is a child that died before it ever answered ok.
+var errExitedEarly = errors.New("the resident process exited before it was ready")
 
 // waitHealthy polls /health until the child answers ok.
 //
@@ -377,7 +406,7 @@ func (r *Resident) runOnce(ctx context.Context, model string) (string, error) {
 // **404** with the body "File Not Found (/health)". Verified against the pinned
 // tree in a container. Code written to wait for a 503 to clear would wait
 // forever; code that requires 200 does not care which of them it is.
-func (r *Resident) waitHealthy(ctx context.Context, exited <-chan error) error {
+func (r *Resident) waitHealthy(ctx context.Context, exited <-chan struct{}) error {
 	timeout := r.StartTimeout
 	if timeout <= 0 {
 		timeout = 2 * time.Minute
@@ -385,8 +414,8 @@ func (r *Resident) waitHealthy(ctx context.Context, exited <-chan error) error {
 	deadline := time.Now().Add(timeout)
 	for {
 		select {
-		case err := <-exited:
-			return fmt.Errorf("the resident process exited before it was ready: %w", err)
+		case <-exited:
+			return errExitedEarly
 		case <-ctx.Done():
 			return ctx.Err()
 		default:

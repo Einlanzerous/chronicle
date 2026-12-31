@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -43,6 +44,7 @@ const (
 	fakeLoadFail   = "loadfail"   // exit(1) on /load, which is what upstream does
 	fakeLoadAbsent = "loadabsent" // 400 on /load: the model is not there
 	fakeSlow       = "slow"       // answer after <dir>/sleep_ms
+	fakeDieAtStart = "dieatstart" // die by signal before listening: an illegal instruction
 )
 
 func TestMain(m *testing.M) {
@@ -80,6 +82,10 @@ func fakeWhisperMain() {
 	fmt.Fprintln(os.Stderr, "ggml_vulkan: 0 = Radeon AI PRO R9700 (RADV GFX1201) | matrix cores: KHR_coopmat")
 
 	appendEvent(dir, "start "+filepath.Base(model))
+	if fakeMode(dir) == fakeDieAtStart {
+		_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
+		select {}
+	}
 
 	// Do not outlive the process that spawned us. asrd is SIGKILLed in two of
 	// these tests, and a stray fake that serves on a port for another hour is a
