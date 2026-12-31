@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.37.0](https://github.com/Einlanzerous/chronicle/compare/v1.36.0...v1.37.0) (2026-12-31)
+
+
+### Features
+
+* **api:** accept a transcript made on the phone (CHRN-149) ([#212](https://github.com/Einlanzerous/chronicle/issues/212)) ([4c9493e](https://github.com/Einlanzerous/chronicle/commit/4c9493e1c06a7a60286c1f51cb75e15723a054f6))
+
+
+### Bug Fixes
+
+* **mcp:** one shared rule for a 503 that means "off" (CHRN-169) ([#214](https://github.com/Einlanzerous/chronicle/issues/214)) ([87942c9](https://github.com/Einlanzerous/chronicle/commit/87942c943c6bc680796028e52908f7256d04ed8d))
+
 ## [1.36.0](https://github.com/Einlanzerous/chronicle/compare/v1.35.3...v1.36.0) (2026-12-26)
 
 
