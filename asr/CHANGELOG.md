@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.6](https://github.com/Einlanzerous/chronicle/compare/asr-v0.1.5...asr-v0.1.6) (2026-12-31)
+
+
+### Bug Fixes
+
+* **asr:** run on this host's CPU, and restart a child that dies starting (CHRN-183) ([#213](https://github.com/Einlanzerous/chronicle/issues/213)) ([4ea9780](https://github.com/Einlanzerous/chronicle/commit/4ea97807ab4bd0f1764405b71fa2577a03188ac6))
+
 ## [0.1.5](https://github.com/Einlanzerous/chronicle/compare/asr-v0.1.4...asr-v0.1.5) (2026-12-12)
 
 
