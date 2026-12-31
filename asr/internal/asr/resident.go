@@ -79,6 +79,10 @@ type Resident struct {
 	// lock want.
 	Gate func() bool
 
+	// healthyRun is how long a child has to be READY for before a later death
+	// counts as a new fault. Zero means a minute; a test shortens it.
+	healthyRun time.Duration
+
 	initOnce sync.Once
 
 	// gpu is THE GPU LEASE INSIDE THIS PROCESS: a semaphore of one. The
@@ -173,13 +177,16 @@ func (r *Resident) Run(ctx context.Context) error {
 	const (
 		minBackoff  = 500 * time.Millisecond
 		maxBackoff  = 30 * time.Second
-		healthyRun  = time.Minute
 		standbyPoll = 2 * time.Second
 
 		// faultsBeforeError is how many short-lived children in a row make this
 		// an outage rather than a crash worth one warning.
 		faultsBeforeError = 3
 	)
+	healthyRun := r.healthyRun
+	if healthyRun <= 0 {
+		healthyRun = time.Minute
+	}
 	backoff := minBackoff
 	faults := 0
 
@@ -201,7 +208,7 @@ func (r *Resident) Run(ctx context.Context) error {
 
 		model := r.startModel()
 		started := time.Now()
-		stopped, err := r.runOnce(ctx, model)
+		stopped, readyFor, err := r.runOnce(ctx, model)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -222,10 +229,13 @@ func (r *Resident) Run(ctx context.Context) error {
 			r.Logger.Info("the resident process was stopped and is being restarted",
 				"why", stopped, "model", model, "ran_for", ran.String())
 		} else {
-			if time.Since(started) >= healthyRun {
-				// It ran long enough to have been working. A later crash is a
-				// new fault, not a continuing one, so it does not inherit the
-				// backoff.
+			if readyFor >= healthyRun {
+				// It was working. A later crash is a new fault, not a
+				// continuing one, so it does not inherit the backoff.
+				//
+				// READY for that long, not merely alive: a child that hangs
+				// while starting lives for the whole StartTimeout, which is
+				// longer than healthyRun, and would clear the count every time.
 				backoff = minBackoff
 				faults = 0
 			}
@@ -235,7 +245,7 @@ func (r *Resident) Run(ctx context.Context) error {
 				// The healthcheck reads /healthz and stays green through this, so
 				// the log is what has to say it.
 				level = slog.LevelError
-				msg = "THE RESIDENT PROCESS KEEPS DYING; nothing is being transcribed. Restarting it again"
+				msg = "THE RESIDENT PROCESS KEEPS FAILING; nothing is being transcribed. Restarting it again"
 			}
 			r.Logger.Log(ctx, level, msg,
 				"model", model, "ran_for", ran.String(), "consecutive", faults,
@@ -270,15 +280,23 @@ func (r *Resident) startModel() string {
 // runOnce spawns the child, waits for it to be ready, and blocks until it exits
 // — or until the device lock is lost and the GPU is idle, at which point a
 // standby has no business holding a model.
-func (r *Resident) runOnce(ctx context.Context, model string) (string, error) {
+//
+// readyFor is how long the child was ready for, and zero if it never was.
+func (r *Resident) runOnce(ctx context.Context, model string) (stopped string, readyFor time.Duration, err error) {
+	var readyAt time.Time
+	defer func() {
+		if !readyAt.IsZero() {
+			readyFor = time.Since(readyAt)
+		}
+	}()
 	r.stopReason() // forget any reason left over from the last child
 	path := modelPath(r.ModelDir, model)
 	if _, err := os.Stat(path); err != nil {
-		return "", fmt.Errorf("model %q is not at %s: %w", model, path, err)
+		return "", 0, fmt.Errorf("model %q is not at %s: %w", model, path, err)
 	}
 	host, port, err := net.SplitHostPort(r.Addr)
 	if err != nil {
-		return "", fmt.Errorf("addr %q: %w", r.Addr, err)
+		return "", 0, fmt.Errorf("addr %q: %w", r.Addr, err)
 	}
 
 	// THE DECODE PARAMETERS ARE PINNED, and this is the third unmatched knob
@@ -304,14 +322,14 @@ func (r *Resident) runOnce(ctx context.Context, model string) (string, error) {
 	out := &childOutput{logger: r.Logger}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	if err := cmd.Start(); err != nil {
-		return "", fmt.Errorf("start %s: %w", r.Bin, err)
+		return "", 0, fmt.Errorf("start %s: %w", r.Bin, err)
 	}
 	r.Logger.Info("resident process started", "pid", cmd.Process.Pid, "model", model, "args", args)
 
@@ -352,7 +370,7 @@ func (r *Resident) runOnce(ctx context.Context, model string) (string, error) {
 			// How it died is the useful half: "signal: illegal instruction".
 			err = fmt.Errorf("%w: %s", err, errText(waitErr))
 		}
-		return "", err
+		return "", 0, err
 	}
 
 	// Said at every start rather than once per process: a restart that lands
@@ -362,6 +380,7 @@ func (r *Resident) runOnce(ctx context.Context, model string) (string, error) {
 	r.mu.Lock()
 	r.up, r.resident, r.lastGood = true, model, model
 	r.mu.Unlock()
+	readyAt = time.Now()
 	r.Logger.Info("resident process ready", "model", model, "addr", r.Addr)
 
 	gate := time.NewTicker(time.Second)
@@ -371,11 +390,11 @@ func (r *Resident) runOnce(ctx context.Context, model string) (string, error) {
 		case <-exited:
 			// The reason is empty unless something in this process killed it,
 			// which is what tells a crash from a cancellation.
-			return r.stopReason(), waitErr
+			return r.stopReason(), 0, waitErr
 		case <-ctx.Done():
 			r.killProcess("asrd is shutting down")
 			<-exited
-			return r.stopReason(), nil
+			return r.stopReason(), 0, nil
 		case <-gate.C:
 			if r.Gate != nil && !r.Gate() && r.idle() {
 				// Demoted: another process holds the device now. The
@@ -385,7 +404,7 @@ func (r *Resident) runOnce(ctx context.Context, model string) (string, error) {
 				r.Logger.Warn("lost the device lock; stopping the resident process")
 				r.killProcess("the device lock was lost")
 				<-exited
-				return r.stopReason(), nil
+				return r.stopReason(), 0, nil
 			}
 		}
 	}

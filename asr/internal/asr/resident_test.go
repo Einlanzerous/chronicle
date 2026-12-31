@@ -525,20 +525,7 @@ func TestAChildThatDiesWhileStartingIsLoggedAndRestarted(t *testing.T) {
 	f.setMode(t, fakeDieAtStart)
 	var log syncBuffer
 	r := f.resident(t, slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelInfo})))
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = r.Run(ctx)
-	}()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case <-done:
-		case <-time.After(30 * time.Second):
-			t.Error("the supervisor did not stop")
-		}
-	})
+	runResident(t, r)
 
 	waitFor(t, "a fourth start, after three children died", 30*time.Second, func() bool {
 		return f.countEvents(t, "start ") >= 4
@@ -548,7 +535,7 @@ func TestAChildThatDiesWhileStartingIsLoggedAndRestarted(t *testing.T) {
 		t.Fatalf("the log does not say the child died, and how:\n%s", out)
 	}
 	// /healthz stays green through this, so the log has to stop calling it a warning.
-	if !strings.Contains(out, "level=ERROR") || !strings.Contains(out, "THE RESIDENT PROCESS KEEPS DYING") {
+	if !strings.Contains(out, "level=ERROR") || !strings.Contains(out, "THE RESIDENT PROCESS KEEPS FAILING") {
 		t.Fatalf("three deaths in a row were never logged as an error:\n%s", out)
 	}
 	if r.State().Up {
@@ -562,5 +549,25 @@ func TestAChildThatDiesWhileStartingIsLoggedAndRestarted(t *testing.T) {
 	})
 	if _, err := r.Transcribe(context.Background(), testJob("small.en")); err != nil {
 		t.Fatalf("a job after the recovery: %v", err)
+	}
+}
+
+// A CHILD THAT HANGS WHILE STARTING is the same outage and has to reach the same
+// error. It outlives healthyRun every time, so counting how long it was ALIVE
+// would call each one a fresh fault and warn for ever.
+func TestAChildThatNeverBecomesReadyIsLoggedAsAnError(t *testing.T) {
+	f := newFakeRunner(t)
+	f.setMode(t, fakeNeverReady)
+	var log syncBuffer
+	r := f.resident(t, slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	r.StartTimeout = 500 * time.Millisecond
+	r.healthyRun = 100 * time.Millisecond
+	runResident(t, r)
+
+	waitFor(t, "an error after three children that never became ready", 30*time.Second, func() bool {
+		return strings.Contains(log.String(), "THE RESIDENT PROCESS KEEPS FAILING")
+	})
+	if out := log.String(); !strings.Contains(out, "did not become healthy within") {
+		t.Fatalf("the log does not say why:\n%s", out)
 	}
 }
