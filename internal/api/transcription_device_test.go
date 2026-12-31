@@ -68,10 +68,13 @@ func TestAnAbsentOrNullKeyIsNeverReadAsAnAnswer(t *testing.T) {
 	null := json.RawMessage("null")
 
 	for name, change := range map[string]map[string]any{
-		"no partial":   {"partial": nil},
-		"null partial": {"partial": null},
-		"no text":      {"text": nil},
-		"null text":    {"text": null},
+		"no partial":    {"partial": nil},
+		"null partial":  {"partial": null},
+		"no text":       {"text": nil},
+		"null text":     {"text": null},
+		"no segments":   {"segments": nil},
+		"null segments": {"segments": null},
+		"no engine":     {"engine": nil},
 	} {
 		rec := putDevice(rig.h, m.ID.String(), "author-token", deviceBody(t, change))
 		mustStatus(t, rec, http.StatusBadRequest, recordDevice)
@@ -144,7 +147,7 @@ func TestTheTwoRefusalsCarryTheirOwnCodes(t *testing.T) {
 	}{
 		{"another engine", codeUnknownEngine, map[string]any{"engine": "android_speech"}},
 		{"a runner in place of an engine", codeUnknownEngine, map[string]any{"engine": "whisper.cpp"}},
-		{"no engine", codeUnknownEngine, map[string]any{"engine": nil}},
+		{"an empty engine", codeUnknownEngine, map[string]any{"engine": ""}},
 		{"no model", codeInvalidModel, map[string]any{"model": nil}},
 		{"an empty model", codeInvalidModel, map[string]any{"model": ""}},
 		{"a model with a slash", codeInvalidModel, map[string]any{"model": "whisper.cpp/small.en"}},

@@ -30,16 +30,18 @@ var deviceRunnerFor = map[wire.DeviceTranscriptRequestEngine]string{
 	wire.WhisperCppAndroid: store.DeviceRunnerWhisperCpp,
 }
 
-// deviceTranscriptBody is wire.DeviceTranscriptRequest with two pointers. The
+// deviceTranscriptBody is wire.DeviceTranscriptRequest with pointers. The
 // generated type cannot tell an absent `partial` from `false`, and `false` would
 // store an unfinished transcript as complete, which no later send can upgrade.
-// A test holds the two types' keys equal.
+// An absent `engine` is a client bug, and must not read as unknown_engine, which
+// tells the phone to wait for a newer server. A nil Segments is absent or null;
+// `[]` decodes to an empty slice. A test holds the two types' keys equal.
 type deviceTranscriptBody struct {
-	Engine   wire.DeviceTranscriptRequestEngine `json:"engine"`
-	Model    string                             `json:"model"`
-	Partial  *bool                              `json:"partial"`
-	Text     *string                            `json:"text"`
-	Segments []wire.TranscriptSegment           `json:"segments"`
+	Engine   *wire.DeviceTranscriptRequestEngine `json:"engine"`
+	Model    string                              `json:"model"`
+	Partial  *bool                               `json:"partial"`
+	Text     *string                             `json:"text"`
+	Segments []wire.TranscriptSegment            `json:"segments"`
 }
 
 // RecordDeviceTranscript stores a transcript the phone made and answers the row
@@ -55,12 +57,12 @@ func (a *api) RecordDeviceTranscript(w http.ResponseWriter, r *http.Request, mem
 	if !decodeJSONLimit(w, r, &req, maxDeviceTranscriptBody) {
 		return
 	}
-	if req.Partial == nil || req.Text == nil {
+	if req.Engine == nil || req.Partial == nil || req.Text == nil || req.Segments == nil {
 		writeError(w, http.StatusBadRequest, codeMissingField,
-			"partial and text are both required, and neither may be null")
+			"engine, partial, text and segments are all required, and none may be null")
 		return
 	}
-	runner, ok := deviceRunnerFor[req.Engine]
+	runner, ok := deviceRunnerFor[*req.Engine]
 	if !ok {
 		writeError(w, http.StatusUnprocessableEntity, codeUnknownEngine,
 			"this server does not accept transcripts from that engine")

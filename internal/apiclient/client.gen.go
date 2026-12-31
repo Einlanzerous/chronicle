@@ -732,9 +732,9 @@ type DeviceSession struct {
 	LastSeenAt  *time.Time         `json:"last_seen_at"`
 }
 
-// DeviceTranscriptRequest A transcript a phone made. `partial` and `text` have no default: a body
-// that omits either, or sends `null`, is refused `400 missing_field`
-// rather than stored as complete or as empty.
+// DeviceTranscriptRequest A transcript a phone made. Nothing here has a default: a body that omits
+// `engine`, `partial`, `text` or `segments`, or sends `null` for one, is
+// refused `400 missing_field` rather than stored as complete or as empty.
 type DeviceTranscriptRequest struct {
 	// Engine The engine that ran on the phone. One value per engine a phone can
 	// run. The server maps it to the runner it stores.
