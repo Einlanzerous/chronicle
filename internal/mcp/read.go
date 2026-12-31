@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/http"
 	"unicode/utf8"
+
+	"github.com/Einlanzerous/chronicle/internal/apiclient"
 )
 
 // The plumbing the read tools share (CHRN-66). No tool lives here: a tool is
@@ -104,6 +106,32 @@ func Classify(op string, status int) (Availability, error) {
 	default:
 		return "", fmt.Errorf("%s answered %d", op, status)
 	}
+}
+
+// The codes Chronicle puts on the 503 a route answers when the store behind it is
+// not wired (internal/api/apierr.go). Restated because internal/mcp may not
+// import internal/api; tests that drive the real handlers fail if one changes.
+const (
+	codeTriageOff  = "triage_unconfigured"
+	codeThreadsOff = "threads_unconfigured"
+	codeWikiOff    = "wiki_unconfigured"
+)
+
+// CheckOff is called before Classify and holds the one rule about a 503: it means
+// "off in this deployment" ONLY when Chronicle's own body carries code. Any other
+// 503 is an error to retry -- a proxy's plain-text one while the container
+// restarts, the router's accounts_unconfigured, another store's code -- because
+// reporting it as a feature that is off would tell an agent to stop asking about
+// something that is merely restarting.
+//
+// It answers nil for every other status. body is the generated client's JSON503,
+// which stays nil when the answer was not JSON.
+func CheckOff(op string, status int, body *apiclient.Error, code string) error {
+	if status != http.StatusServiceUnavailable || (body != nil && body.Code == code) {
+		return nil
+	}
+	return fmt.Errorf("%s answered 503 without Chronicle's own %s code: "+
+		"the API or a proxy in front of it is unavailable; this is retryable, so try again shortly and conclude nothing from this answer", op, code)
 }
 
 // FeatureOff is what a tool says when Classify answered Unconfigured, so the

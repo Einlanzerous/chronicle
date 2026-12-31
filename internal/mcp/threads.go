@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -16,33 +15,6 @@ import (
 // All three are GETs through the generated client. get_thread does not mark a
 // thread read: that is POST /discussions/{ref}/read, which no tool here calls,
 // so reading a thread as the owner leaves their unread count where it was.
-
-// The codes Chronicle itself puts on the 503 these routes answer when their
-// store is not wired (internal/api: threads.go and wiki.go). A 503 is "off in
-// this deployment" ONLY when the body says so in Chronicle's own words: a
-// proxy's plain-text 503 while the API redeploys, or the router's
-// accounts_unconfigured, is a failed call to retry and not a fact about the
-// deployment, and reporting it as one tells an agent a feature does not exist.
-const (
-	codeThreadsOff = "threads_unconfigured"
-	codeWikiOff    = "wiki_unconfigured"
-)
-
-// chronicleSaysOff reports whether a 503 body is Chronicle's own
-// `{"code": code}`. Anything else -- another code, a body that is not JSON --
-// is false.
-func chronicleSaysOff(body []byte, code string) bool {
-	var e struct {
-		Code string `json:"code"`
-	}
-	return json.Unmarshal(body, &e) == nil && e.Code == code
-}
-
-// notOff is the error a 503 that is not Chronicle's "off" becomes: retryable,
-// and said to be.
-func notOff(op string) error {
-	return fmt.Errorf("%s answered 503 without Chronicle's own unconfigured code: the API may be restarting, retry shortly", op)
-}
 
 // ThreadTurn is one turn of a thread as an agent reads it: raw markdown, in the
 // order the server assigned, with who wrote it and what kind of account they
@@ -91,6 +63,9 @@ var getThread = define("get_thread",
 		if err != nil {
 			return ThreadResult{}, fmt.Errorf("reach the Chronicle API: %w", err)
 		}
+		if err := CheckOff("GET /discussions/{ref}", resp.StatusCode(), resp.JSON503, codeThreadsOff); err != nil {
+			return ThreadResult{}, err
+		}
 		avail, err := Classify("GET /discussions/{ref}", resp.StatusCode())
 		if err != nil {
 			return ThreadResult{}, err
@@ -99,9 +74,6 @@ var getThread = define("get_thread",
 		case NotFound:
 			return ThreadResult{Status: NotFound, Message: "no thread has the reference " + in.Ref}, nil
 		case Unconfigured:
-			if !chronicleSaysOff(resp.Body, codeThreadsOff) {
-				return ThreadResult{}, notOff("GET /discussions/{ref}")
-			}
 			return ThreadResult{Status: Unconfigured, Message: FeatureOff("Discussion threads")}, nil
 		case Withdrawn:
 			// The thread API does not withdraw; a 410 here is an API this
@@ -162,14 +134,14 @@ var listPages = define("list_pages",
 		if err != nil {
 			return PagesResult{}, fmt.Errorf("reach the Chronicle API: %w", err)
 		}
+		if err := CheckOff("GET /pages", resp.StatusCode(), resp.JSON503, codeWikiOff); err != nil {
+			return PagesResult{}, err
+		}
 		avail, err := Classify("GET /pages", resp.StatusCode())
 		if err != nil {
 			return PagesResult{}, err
 		}
 		if avail == Unconfigured {
-			if !chronicleSaysOff(resp.Body, codeWikiOff) {
-				return PagesResult{}, notOff("GET /pages")
-			}
 			return PagesResult{Status: Unconfigured, Message: FeatureOff("The notes wiki")}, nil
 		}
 		if resp.JSON200 == nil {
@@ -225,6 +197,9 @@ var listThreads = define("list_threads",
 		if err != nil {
 			return ThreadsResult{}, fmt.Errorf("reach the Chronicle API: %w", err)
 		}
+		if err := CheckOff("GET /discussions", resp.StatusCode(), resp.JSON503, codeThreadsOff); err != nil {
+			return ThreadsResult{}, err
+		}
 		avail, err := Classify("GET /discussions", resp.StatusCode())
 		if err != nil {
 			return ThreadsResult{}, err
@@ -235,9 +210,6 @@ var listThreads = define("list_threads",
 			out.Message = "no page has the path " + in.Page + "; list_pages lists the paths that exist"
 			return out, nil
 		case Unconfigured:
-			if !chronicleSaysOff(resp.Body, codeThreadsOff) {
-				return ThreadsResult{}, notOff("GET /discussions")
-			}
 			out.Message = FeatureOff("Discussion threads")
 			return out, nil
 		case Withdrawn:
