@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -43,6 +44,8 @@ const (
 	fakeLoadFail   = "loadfail"   // exit(1) on /load, which is what upstream does
 	fakeLoadAbsent = "loadabsent" // 400 on /load: the model is not there
 	fakeSlow       = "slow"       // answer after <dir>/sleep_ms
+	fakeDieAtStart = "dieatstart" // die by signal before listening: an illegal instruction
+	fakeNeverReady = "neverready" // stay alive and never answer /health with a 200
 )
 
 func TestMain(m *testing.M) {
@@ -80,6 +83,10 @@ func fakeWhisperMain() {
 	fmt.Fprintln(os.Stderr, "ggml_vulkan: 0 = Radeon AI PRO R9700 (RADV GFX1201) | matrix cores: KHR_coopmat")
 
 	appendEvent(dir, "start "+filepath.Base(model))
+	if fakeMode(dir) == fakeDieAtStart {
+		_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
+		select {}
+	}
 
 	// Do not outlive the process that spawned us. asrd is SIGKILLed in two of
 	// these tests, and a stray fake that serves on a port for another hour is a
@@ -98,6 +105,10 @@ func fakeWhisperMain() {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		if fakeMode(dir) == fakeNeverReady {
+			http.Error(w, "File Not Found (/health)", http.StatusNotFound)
+			return
+		}
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	})
 
@@ -387,6 +398,15 @@ func (f *fakeRunner) env(dsn, tokens string, leaseTTL time.Duration) []string {
 // startResident runs the supervisor for the duration of the test.
 func startResident(t *testing.T, r *Resident) {
 	t.Helper()
+	runResident(t, r)
+	waitFor(t, "the resident process to be ready", 30*time.Second, func() bool {
+		return r.State().Up
+	})
+}
+
+// runResident is startResident without waiting for a child that may never come up.
+func runResident(t *testing.T, r *Resident) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -400,9 +420,6 @@ func startResident(t *testing.T, r *Resident) {
 		case <-time.After(20 * time.Second):
 			t.Error("the resident supervisor did not stop")
 		}
-	})
-	waitFor(t, "the resident process to be ready", 30*time.Second, func() bool {
-		return r.State().Up
 	})
 }
 

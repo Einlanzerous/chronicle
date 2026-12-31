@@ -110,12 +110,28 @@ RUN git init /src/whisper.cpp \
 RUN mkdir -p /opt/vklib \
     && ln -s /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /opt/vklib/libvulkan.so
 
+# THE CPU IS NAMED, NOT DETECTED. ggml defaults to GGML_NATIVE=ON, which compiles
+# for whichever machine runs the build. That was the serving host until CHRN-175
+# moved the build to a GitHub-hosted runner; 0.1.5 then came out with AVX-512 in
+# libggml-cpu, and whisper-server died of an illegal instruction at every start on
+# an i7-10700K, which stops at AVX2 (CHRN-183).
+#
+# This list is what the serving host has. A host without AVX2 needs it shortened.
+# The grep fails the build if -march=native ever comes back.
 RUN cmake -S /src/whisper.cpp -B /src/whisper.cpp/build-vk \
         -DCMAKE_BUILD_TYPE=Release \
+        -DGGML_NATIVE=OFF \
+        -DGGML_SSE42=ON \
+        -DGGML_AVX=ON \
+        -DGGML_AVX2=ON \
+        -DGGML_BMI2=ON \
+        -DGGML_FMA=ON \
+        -DGGML_F16C=ON \
         -DGGML_VULKAN=1 \
         -DVulkan_INCLUDE_DIR="${VULKAN_SDK}/include" \
         -DVulkan_LIBRARY=/opt/vklib/libvulkan.so \
         -DVulkan_GLSLC_EXECUTABLE="${VULKAN_SDK}/bin/glslc" \
+    && ! grep -rl --include=flags.make -e '-march=native' /src/whisper.cpp/build-vk \
     && cmake --build /src/whisper.cpp/build-vk --config Release -j "$(nproc)"
 
 
