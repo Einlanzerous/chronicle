@@ -187,7 +187,10 @@ var routePolicy = map[string]policy{
 	// GET /memos/uploads/{id} — see openapi.yaml, and the router test that
 	// asserts construction with all three of these succeeds.
 	"GET /transcripts/{memo_id}": policyMember,
-	"GET /audio/{memo_id}":       policyMember,
+	// CHRN-149: the phone's own transcript. Member, narrowed in the handler to
+	// the memo's author ALONE: the owner may read those words, not write them.
+	"PUT /transcripts/{memo_id}/device": policyMember,
+	"GET /audio/{memo_id}":              policyMember,
 	// CHRN-128: the pin. Member, narrowed in the handler to the memo's author
 	// and the owner by the same mayReadMemo the two reads above use.
 	"PUT /audio/{memo_id}/retention": policyMember,

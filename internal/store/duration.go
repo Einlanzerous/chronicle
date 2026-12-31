@@ -54,8 +54,9 @@ type Duration struct {
 // render as a length.
 //
 // WHICH TRANSCRIPT ROW is the caller's, and it is the SAME row on every
-// surface: the memo's best transcript, a complete one else the latest partial,
-// from any model (GetTranscript's choice, written once as bestTranscriptOrder).
+// surface: the memo's best transcript, from any model (GetTranscript's choice,
+// written once as bestTranscriptOrder: complete, then estate, then newest). When
+// that is the phone's row it carries no duration, and the header answers alone.
 // It is not the durable row the triage excerpt comes from. Durability decides
 // whether a transcript may license deleting audio; a recording's length is a
 // fact about the audio, so a memo whose only transcript is partial, or from a

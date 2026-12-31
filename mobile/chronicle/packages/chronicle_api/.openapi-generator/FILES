@@ -36,6 +36,7 @@ lib/model/corpus_report.dart
 lib/model/deferred_item.dart
 lib/model/deferred_list.dart
 lib/model/device_session.dart
+lib/model/device_transcript_request.dart
 lib/model/discussion.dart
 lib/model/discussion_list.dart
 lib/model/discussion_resolution.dart

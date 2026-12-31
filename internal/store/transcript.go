@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -49,9 +52,11 @@ type Transcript struct {
 	Text     string
 	Segments []Segment
 
-	// Partial is a fact the ASR SERVICE recorded about whether its own run
-	// completed, carried across the boundary unchanged. It is never computed
-	// here, and never from CoveredMS against AudioDurationMS.
+	// Partial is a fact the ENGINE'S OWN SIDE stated about whether its run
+	// completed: the ASR service recorded it on an estate row, and the phone
+	// asserted it on a device row (CHRN-149). Carried across the boundary
+	// unchanged; never computed here, and never from CoveredMS against
+	// AudioDurationMS.
 	Partial bool
 
 	Model   string
@@ -79,6 +84,17 @@ type Transcript struct {
 // improvement and would strand the audio of exactly the memos that should
 // prune, silently, in the direction nobody checks.
 func (t Transcript) Durable() bool { return !t.Partial }
+
+// FromDevice reports whether a phone made this transcript: its runner is in
+// DeviceRunners. By runner and not by Backend, because the runner is what the
+// SQL (deviceRowSQL) and the model floor both read; Backend is evidence.
+//
+// strings.Cut agrees with split_part(model, '/', 1) on a string with no slash:
+// both answer the whole string, which is in neither list.
+func (t Transcript) FromDevice() bool {
+	runner, _, _ := strings.Cut(t.Model, "/")
+	return slices.Contains(DeviceRunners, runner)
+}
 
 const transcriptColumns = `id, memo_id, text, segments, partial, model, backend,
 	audio_duration_ms, covered_ms, transcribed_at, created_at, updated_at`
@@ -275,15 +291,105 @@ const DurableClause = `NOT partial
 	  AND split_part(model, '/', 1) = ANY($2)
 	  AND split_part(model, '/', 2) = ANY($3)`
 
-// PartialMemo is one memo whose only transcript is incomplete.
+// ── the phone's transcripts (CHRN-149) ──────────────────────────────────────
+
+// DeviceRunnerWhisperCpp is whisper.cpp running ON THE PHONE, the engine
+// CHRN-147 picked.
+//
+// It must never be "whisper.cpp". That string is SufficientRunners' entry, so a
+// phone's row carrying it would pass DurableClause: the pruner would delete the
+// audio on the phone's word, and the pump would skip the estate pass.
+const DeviceRunnerWhisperCpp = "whisper.cpp-android"
+
+// DeviceRunners is every runner a phone may write under, and "device row" means
+// "runner in this set" everywhere: FromDevice, the display order and
+// PartialTranscripts. It shares no element with SufficientRunners, and a test
+// holds that.
+//
+// APPEND-ONLY. Removing an entry would silently turn every row it ever wrote
+// into an estate row. An engine the API stops offering leaves its runner here.
+//
+// deviceRunnerList below is this set as SQL; a test holds the two equal.
+var DeviceRunners = []string{DeviceRunnerWhisperCpp}
+
+// deviceRunnerList is DeviceRunners as a SQL literal and not a bound parameter,
+// because bestTranscriptOrder is spliced into queries that number their
+// parameters differently and already bind DurableClause's $2 and $3.
+const deviceRunnerList = `('` + DeviceRunnerWhisperCpp + `')`
+
+// deviceRowSQL is "a phone made this row", over an unaliased tier2.transcripts.
+const deviceRowSQL = `split_part(model, '/', 1) IN ` + deviceRunnerList
+
+// deviceRow is deviceRowSQL over the transcripts row aliased `alias`.
+func deviceRow(alias string) string {
+	return `split_part(` + alias + `.model, '/', 1) IN ` + deviceRunnerList
+}
+
+// DeviceModelPattern is a bare model name as a phone's engine reports it. No
+// `/`, so it cannot forge a runner; no upper case, so `Small.en` cannot sit
+// beside `small.en` as a different model. openapi.yaml states the same pattern.
+const DeviceModelPattern = `^[a-z0-9][a-z0-9._-]{0,63}$`
+
+var deviceModelRE = regexp.MustCompile(DeviceModelPattern)
+
+// ValidDeviceModel reports whether model matches DeviceModelPattern.
+func ValidDeviceModel(model string) bool { return deviceModelRE.MatchString(model) }
+
+// ErrNotDeviceRunner reports a transcript RecordDeviceTranscript will not write:
+// a runner outside DeviceRunners, or a model name that could disguise one.
+var ErrNotDeviceRunner = errors.New("store: not a device transcript")
+
+// DeviceTranscriptInput is one transcript a phone made. There is no Backend and
+// no duration: the first is always `device`, and nothing on this path measured
+// the audio the way the estate does.
+type DeviceTranscriptInput struct {
+	MemoID   uuid.UUID
+	Runner   string
+	Model    string
+	Partial  bool
+	Text     string
+	Segments []Segment
+}
+
+// RecordDeviceTranscript stores a transcript made on the phone, as a sibling of
+// the estate's row and never in place of it.
+//
+// THE STORE HOLDS THIS RULE, not the HTTP handler: whoever calls this, no row it
+// writes can carry a runner the model floor admits, so none can license deleting
+// audio or make the pump skip the estate pass.
+//
+// Re-sends follow RecordTranscript's upsert: a complete run replaces a stored
+// partial, and anything else returns the stored row unchanged.
+func (s *Store) RecordDeviceTranscript(ctx context.Context, in DeviceTranscriptInput) (Transcript, error) {
+	if !slices.Contains(DeviceRunners, in.Runner) {
+		return Transcript{}, fmt.Errorf("%w: runner %q is not in DeviceRunners", ErrNotDeviceRunner, in.Runner)
+	}
+	if !ValidDeviceModel(in.Model) {
+		return Transcript{}, fmt.Errorf("%w: model %q is not a bare model name", ErrNotDeviceRunner, in.Model)
+	}
+	return s.RecordTranscript(ctx, TranscriptInput{
+		MemoID:   in.MemoID,
+		Text:     in.Text,
+		Segments: in.Segments,
+		Partial:  in.Partial,
+		Model:    in.Runner + "/" + in.Model,
+		Backend:  "device",
+	})
+}
+
+// PartialMemo is one memo whose estate transcript is incomplete.
 type PartialMemo struct {
 	MemoID        uuid.UUID
 	Model         string
 	TranscribedAt time.Time
 }
 
-// PartialTranscripts lists memos whose best transcript is partial, newest
-// first, with a total.
+// PartialTranscripts lists memos whose ESTATE pass is incomplete, newest first,
+// with a total.
+//
+// DEVICE ROWS ARE INVISIBLE HERE, on both sides (CHRN-149). A complete one does
+// not finish the estate's pass, so the memo stays listed; a partial one is not an
+// estate pass at all, and the pump will still submit that memo.
 //
 // They are otherwise INVISIBLE, and that is the reason this exists. A memo with
 // a partial transcript is `transcribed`, so MemosAwaitingTranscription does not
@@ -295,14 +401,15 @@ type PartialMemo struct {
 // CHRN-28 settled the retry policy, and its answer for partials is the one
 // already in force: keep them, mark them partial, and never let one satisfy the
 // durable gate. So this count is not a backlog to work through — it is the list
-// of memos whose best answer so far is incomplete, and the only way to see them.
+// of memos whose estate answer so far is incomplete, and the only way to see them.
 func (s *Store) PartialTranscripts(ctx context.Context, limit int) (int64, []PartialMemo, error) {
 	var total int64
 	if err := s.pool.QueryRow(ctx, `
 		SELECT count(DISTINCT memo_id) FROM tier2.transcripts t
-		 WHERE t.partial
+		 WHERE t.partial AND NOT `+deviceRow("t")+`
 		   AND NOT EXISTS (SELECT 1 FROM tier2.transcripts d
-		                    WHERE d.memo_id = t.memo_id AND NOT d.partial)`).Scan(&total); err != nil {
+		                    WHERE d.memo_id = t.memo_id AND NOT d.partial
+		                      AND NOT `+deviceRow("d")+`)`).Scan(&total); err != nil {
 		return 0, nil, fmt.Errorf("store: count partial transcripts: %w", err)
 	}
 	if total == 0 {
@@ -312,9 +419,10 @@ func (s *Store) PartialTranscripts(ctx context.Context, limit int) (int64, []Par
 	rows, err := s.pool.Query(ctx, `
 		SELECT DISTINCT ON (t.memo_id) t.memo_id, t.model, t.transcribed_at
 		  FROM tier2.transcripts t
-		 WHERE t.partial
+		 WHERE t.partial AND NOT `+deviceRow("t")+`
 		   AND NOT EXISTS (SELECT 1 FROM tier2.transcripts d
-		                    WHERE d.memo_id = t.memo_id AND NOT d.partial)
+		                    WHERE d.memo_id = t.memo_id AND NOT d.partial
+		                      AND NOT `+deviceRow("d")+`)
 		 ORDER BY t.memo_id, t.transcribed_at DESC
 		 LIMIT $1`, limit)
 	if err != nil {
@@ -334,7 +442,10 @@ func (s *Store) PartialTranscripts(ctx context.Context, limit int) (int64, []Par
 }
 
 // bestTranscriptOrder is which of a memo's transcript rows is THE transcript: a
-// complete one if there is one, otherwise the latest partial, from any model.
+// complete one before a partial one; then the estate's before the phone's; then
+// the newest. So a phone's complete transcript is shown until the estate has a
+// complete one, whichever arrived last (CHRN-81, CHRN-149).
+//
 // It is written once because GetTranscript, TranscriptAudioDuration and the
 // duration subquery in both triage lists must choose the same row, and they
 // are four places that could drift apart (CHRN-85).
@@ -343,7 +454,7 @@ func (s *Store) PartialTranscripts(ctx context.Context, limit int) (int64, []Par
 // transcript may license deleting audio, and it gates the triage EXCERPT; a
 // recording's length is a fact about the audio, and the same fact whichever run
 // measured it.
-const bestTranscriptOrder = `ORDER BY partial ASC, transcribed_at DESC`
+const bestTranscriptOrder = `ORDER BY partial ASC, (` + deviceRowSQL + `) ASC, transcribed_at DESC`
 
 // bestTranscriptDuration is the SQL for that row's `audio_duration_ms`, as a
 // scalar subquery over the memo aliased `alias`, for the triage lists (CHRN-85).
@@ -357,9 +468,10 @@ func bestTranscriptDuration(alias string) string {
 }
 
 // TranscriptAudioDuration is `audio_duration_ms` of the row GetTranscript would
-// return -- complete first, otherwise the latest partial -- and NOTHING ELSE of
-// it: not the text, not the segments. Nil when the memo has no transcript or its
-// transcript recorded no duration; both mean "nothing has measured this".
+// return -- bestTranscriptOrder's first -- and NOTHING ELSE of it: not the text,
+// not the segments. Nil when the memo has no transcript or its transcript
+// recorded no duration, as a device row never does; both mean "nothing has
+// measured this".
 //
 // It exists for the hold response (CHRN-85), which has a memo and needs one
 // number for ResolveDuration. GetTranscript would answer it too, and would move
@@ -381,8 +493,9 @@ func (s *Store) TranscriptAudioDuration(ctx context.Context, memoID uuid.UUID) (
 	return ms, nil
 }
 
-// GetTranscript returns a memo's best transcript: a complete one if there is
-// one, otherwise the most recent partial. ErrNotFound when there is none.
+// GetTranscript returns a memo's best transcript, by bestTranscriptOrder: complete
+// before partial, then estate before device, then newest. ErrNotFound when there
+// is none.
 func (s *Store) GetTranscript(ctx context.Context, memoID uuid.UUID) (Transcript, error) {
 	t, err := scanTranscript(s.pool.QueryRow(ctx, `
 		SELECT `+transcriptColumns+` FROM tier2.transcripts

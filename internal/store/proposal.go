@@ -285,8 +285,8 @@ func (s *Tier1Store) BumpProposalGeneration(ctx context.Context, memoID uuid.UUI
 //
 // A SEPARATE THING FROM THE FLOOR, and deliberately so. SufficientModels is an
 // unranked SET — it says which transcripts may delete audio, not which is
-// better — and GetTranscript orders by `partial ASC, transcribed_at DESC`,
-// which is MOST RECENT COMPLETE rather than highest quality. That is the right
+// better — and GetTranscript orders by bestTranscriptOrder, which is complete,
+// then the estate's, then MOST RECENT rather than highest quality. That is the right
 // answer for display and the wrong one here: a memo re-transcribed down to
 // `small.en` after a `large-v3` run would hand Scribe the worse text, and the
 // routing error would never be traced to its cause.

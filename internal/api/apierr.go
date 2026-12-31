@@ -126,6 +126,14 @@ const (
 	// wrong id".
 	codeNoTranscript = "no_transcript"
 
+	// recordDeviceTranscript's two 422s (CHRN-149), two codes because a phone acts
+	// differently on them. codeUnknownEngine is this server not admitting an
+	// engine, which is what an OLDER server answers a newer app: keep the
+	// transcript, offer it again. codeInvalidModel is a malformed name, which no
+	// wait fixes: stop offering it.
+	codeUnknownEngine = "unknown_engine"
+	codeInvalidModel  = "invalid_model"
+
 	// The two http.ServeContent can answer. Both are written in this API's
 	// envelope by errorEnvelopeWriter; http.Error's text/plain would ship a
 	// second error shape inside one document.

@@ -16,6 +16,21 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for DeviceTranscriptRequestEngine.
+const (
+	WhisperCppAndroid DeviceTranscriptRequestEngine = "whisper_cpp_android"
+)
+
+// Valid indicates whether the value is a known member of the DeviceTranscriptRequestEngine enum.
+func (e DeviceTranscriptRequestEngine) Valid() bool {
+	switch e {
+	case WhisperCppAndroid:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GeneratedRegenerable.
 const (
 	GeneratedRegenerableTrue GeneratedRegenerable = true
@@ -139,6 +154,24 @@ func (e MemoProvenanceRetentionStatus) Valid() bool {
 	case Pruned:
 		return true
 	case Scheduled:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MemoTranscriptSource.
+const (
+	Device MemoTranscriptSource = "device"
+	Estate MemoTranscriptSource = "estate"
+)
+
+// Valid indicates whether the value is a known member of the MemoTranscriptSource enum.
+func (e MemoTranscriptSource) Valid() bool {
+	switch e {
+	case Device:
+		return true
+	case Estate:
 		return true
 	default:
 		return false
@@ -697,6 +730,31 @@ type DeviceSession struct {
 	LastSeenAt  *time.Time         `json:"last_seen_at"`
 }
 
+// DeviceTranscriptRequest A transcript a phone made. `partial` and `text` have no default: a body
+// that omits either, or sends `null`, is refused `400 missing_field`
+// rather than stored as complete or as empty.
+type DeviceTranscriptRequest struct {
+	// Engine The engine that ran on the phone. One value per engine a phone can
+	// run. The server maps it to the runner it stores.
+	Engine DeviceTranscriptRequestEngine `json:"engine"`
+
+	// Model The bare model name, as the engine reports it — `base.en`.
+	Model string `json:"model"`
+
+	// Partial The phone's own statement that its run did not finish.
+	Partial bool `json:"partial"`
+
+	// Segments The spans of speech, in order. May be empty. Stored as sent.
+	Segments []TranscriptSegment `json:"segments"`
+
+	// Text May be empty, which says there was no speech.
+	Text string `json:"text"`
+}
+
+// DeviceTranscriptRequestEngine The engine that ran on the phone. One value per engine a phone can
+// run. The server maps it to the runner it stores.
+type DeviceTranscriptRequestEngine string
+
 // Discussion defines model for Discussion.
 type Discussion struct {
 	CreatedAt time.Time `json:"created_at"`
@@ -1095,8 +1153,8 @@ type MemoProvenance struct {
 	//
 	// **It carries no durability claim of its own, on purpose.** `present`,
 	// `model`, `transcribed_at` and `partial` describe `GetTranscript`'s row —
-	// the newest complete transcript, or the newest partial when there is no
-	// complete one — while `retention_status` above is computed from whether
+	// complete before partial, then the estate's before the phone's, then the
+	// newest — while `retention_status` above is computed from whether
 	// ANY row passes the durability floor. The two can disagree, and the case
 	// is real rather than theoretical: a later complete transcript from a
 	// smaller model is what `GetTranscript` returns while an older
@@ -1141,24 +1199,27 @@ type MemoProvenanceRetentionStatus string
 // constants package-wide.
 type MemoTranscript struct {
 	// AudioDurationMs Measured off the normalised 16 kHz mono WAV. Evidence, not a
-	// predicate.
+	// predicate. Always null on a `device` row.
 	AudioDurationMs *int64 `json:"audio_duration_ms"`
 
-	// Backend What ran it — `vulkan`, `cpu`.
+	// Backend What ran it — `vulkan`, `cpu`, or `device` for the phone.
 	Backend string `json:"backend"`
 
 	// CoveredMs How much of the recording the segments span. Short of the duration
 	// on any recording that ends in silence, which is most of them — so it
-	// is evidence and never a completeness test.
+	// is evidence and never a completeness test. Always null on a `device`
+	// row.
 	CoveredMs *int64             `json:"covered_ms"`
 	MemoId    openapi_types.UUID `json:"memo_id"`
 
-	// Model Runner-qualified, as the store holds it — `whisper.cpp/small.en`.
+	// Model Runner-qualified, as the store holds it — `whisper.cpp/small.en`, or
+	// `whisper.cpp-android/base.en` on a `device` row.
 	Model string `json:"model"`
 
-	// Partial The service recorded that its own run did not complete. A partial
-	// transcript never satisfies the durability floor, so it never lets
-	// the pruner take the audio.
+	// Partial Its run did not complete: recorded by the ASR service on an `estate`
+	// row, asserted by the phone on a `device` row. A partial transcript
+	// never satisfies the durability floor, so it never lets the pruner
+	// take the audio. Neither does a `device` row, complete or not.
 	Partial bool `json:"partial"`
 
 	// Segments The spans of speech, in order. Whole rather than bounded: the live
@@ -1167,11 +1228,19 @@ type MemoTranscript struct {
 	// nothing.
 	Segments []TranscriptSegment `json:"segments"`
 
+	// Source Who made it: the estate's ASR service, or the phone that recorded
+	// the memo. Computed from the runner in `model`.
+	Source MemoTranscriptSource `json:"source"`
+
 	// Text Never null and MAY BE EMPTY. A memo that is forty seconds of silence
 	// has a true and complete answer, and the answer is "no speech".
 	Text          string    `json:"text"`
 	TranscribedAt time.Time `json:"transcribed_at"`
 }
+
+// MemoTranscriptSource Who made it: the estate's ASR service, or the phone that recorded
+// the memo. Computed from the runner in `model`.
+type MemoTranscriptSource string
 
 // Mismatch defines model for Mismatch.
 type Mismatch struct {
@@ -1533,8 +1602,8 @@ type ProvenanceList struct {
 //
 // **It carries no durability claim of its own, on purpose.** `present`,
 // `model`, `transcribed_at` and `partial` describe `GetTranscript`'s row —
-// the newest complete transcript, or the newest partial when there is no
-// complete one — while `retention_status` above is computed from whether
+// complete before partial, then the estate's before the phone's, then the
+// newest — while `retention_status` above is computed from whether
 // ANY row passes the durability floor. The two can disagree, and the case
 // is real rather than theoretical: a later complete transcript from a
 // smaller model is what `GetTranscript` returns while an older
@@ -1542,14 +1611,16 @@ type ProvenanceList struct {
 // is read from `retention_status`, in the one place it is computed.
 type ProvenanceTranscript struct {
 	// Model Runner-qualified, as the store holds it — `whisper.cpp/small.en`,
-	// not `small.en`. Absent when no transcript exists.
+	// not `small.en`. The runner is the phone's when the row is. Absent
+	// when no transcript exists.
 	Model *string `json:"model,omitempty"`
 
-	// Partial The ASR service recorded that its own run did not complete, and this
-	// row is the fallback `GetTranscript` returned because no complete
-	// transcript exists yet. A non-author holds `readable: false` and has
-	// no other way to learn that a `present: true` memo has only an
-	// incomplete transcript behind it. Never computed here, and never from
+	// Partial The run that made this row did not complete, as the ASR service
+	// recorded or the phone asserted, and this row is the fallback
+	// `GetTranscript` returned because no complete transcript exists yet.
+	// A non-author holds `readable: false` and has no other way to learn
+	// that a `present: true` memo has only an incomplete transcript behind
+	// it. Never computed here, and never from
 	// `covered_ms` against a duration.
 	Partial *bool `json:"partial,omitempty"`
 
@@ -2150,7 +2221,8 @@ type TranscriptionReport struct {
 	Held       int64      `json:"held"`
 	HeldSample []HeldMemo `json:"held_sample,omitempty"`
 
-	// Partial Memos whose only transcript is incomplete. Reported because they are
+	// Partial Memos whose ESTATE pass is incomplete, whether or not the phone sent
+	// a complete transcript of its own. Reported because they are
 	// otherwise INVISIBLE: a partial memo is `transcribed`, so nothing
 	// sweeps it; it is not `held`, so `chronicle retranscribe` will not
 	// release it; and its audio correctly does not prune. Every one of
@@ -2665,6 +2737,9 @@ type CreatePageJSONRequestBody = NewPageRequest
 // ResolveReferencesJSONRequestBody defines body for ResolveReferences for application/json ContentType.
 type ResolveReferencesJSONRequestBody = ResolveRequest
 
+// RecordDeviceTranscriptJSONRequestBody defines body for RecordDeviceTranscript for application/json ContentType.
+type RecordDeviceTranscriptJSONRequestBody = DeviceTranscriptRequest
+
 // AcceptTriageJSONRequestBody defines body for AcceptTriage for application/json ContentType.
 type AcceptTriageJSONRequestBody = AcceptRequest
 
@@ -2879,6 +2954,9 @@ type ServerInterface interface {
 	// GetMemoTranscript What a memo said, in full.
 	// (GET /transcripts/{memo_id})
 	GetMemoTranscript(w http.ResponseWriter, r *http.Request, memoId MemoId)
+	// RecordDeviceTranscript Store a transcript the phone made of its own recording.
+	// (PUT /transcripts/{memo_id}/device)
+	RecordDeviceTranscript(w http.ResponseWriter, r *http.Request, memoId MemoId)
 	// AcceptTriage Confirm a batch of decisions.
 	// (POST /triage/accept)
 	AcceptTriage(w http.ResponseWriter, r *http.Request)
@@ -4138,6 +4216,32 @@ func (siw *ServerInterfaceWrapper) GetMemoTranscript(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// RecordDeviceTranscript operation middleware
+func (siw *ServerInterfaceWrapper) RecordDeviceTranscript(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "memo_id" -------------
+	var memoId MemoId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "memo_id", r.PathValue("memo_id"), &memoId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "memo_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RecordDeviceTranscript(w, r, memoId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AcceptTriage operation middleware
 func (siw *ServerInterfaceWrapper) AcceptTriage(w http.ResponseWriter, r *http.Request) {
 
@@ -4387,6 +4491,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/memos/uploads/{id}", wrapper.GetUpload)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/memos/uploads/{id}", wrapper.AppendChunk)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/transcripts/{memo_id}", wrapper.GetMemoTranscript)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/transcripts/{memo_id}/device", wrapper.RecordDeviceTranscript)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/audio/{memo_id}", wrapper.GetMemoAudio)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/audio/{memo_id}/retention", wrapper.RaiseMemoRetention)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/triage/batch", wrapper.GetTriageBatch)

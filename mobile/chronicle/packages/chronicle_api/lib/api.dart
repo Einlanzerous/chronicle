@@ -55,6 +55,7 @@ part 'model/corpus_report.dart';
 part 'model/deferred_item.dart';
 part 'model/deferred_list.dart';
 part 'model/device_session.dart';
+part 'model/device_transcript_request.dart';
 part 'model/discussion.dart';
 part 'model/discussion_list.dart';
 part 'model/discussion_resolution.dart';
