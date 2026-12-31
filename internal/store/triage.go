@@ -35,7 +35,8 @@ type UntriagedMemo struct {
 
 	// TranscriptDurationMS is `audio_duration_ms` of the memo's BEST transcript
 	// (GetTranscript's row) -- deliberately not the durable row the excerpt
-	// comes from, see bestTranscriptDuration (CHRN-85). It is an INPUT to
+	// comes from, see bestTranscriptDuration (CHRN-85). Nil when that row is the
+	// phone's, which records none (CHRN-149). It is an INPUT to
 	// ResolveDuration and not an answer: Memo.DurationMS is the header's, and
 	// neither is shown on its own.
 	TranscriptDurationMS *int64

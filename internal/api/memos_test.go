@@ -40,6 +40,9 @@ type fakeMemos struct {
 	memos       map[uuid.UUID]store.Memo
 	transcripts map[uuid.UUID][]store.Transcript
 	err         error
+	// recordErr fails only RecordDeviceTranscript, so its own error path is
+	// reachable past a GetMemo that works.
+	recordErr error
 }
 
 func newFakeMemos() *fakeMemos {
@@ -62,8 +65,8 @@ func (f *fakeMemos) GetMemo(_ context.Context, id uuid.UUID) (store.Memo, error)
 	return m, nil
 }
 
-// GetTranscript keeps the store's ordering: complete before partial, newest
-// first within each. A memo can hold several rows and WHICH ONE is answered is
+// GetTranscript keeps the store's ordering: complete before partial, estate
+// before device, newest first within each. A memo can hold several rows and WHICH ONE is answered is
 // the thing the entry's `partial` describes.
 func (f *fakeMemos) GetTranscript(_ context.Context, memoID uuid.UUID) (store.Transcript, error) {
 	f.mu.Lock()
@@ -76,7 +79,9 @@ func (f *fakeMemos) GetTranscript(_ context.Context, memoID uuid.UUID) (store.Tr
 		switch {
 		case best == nil,
 			!t.Partial && best.Partial,
-			t.Partial == best.Partial && t.TranscribedAt.After(best.TranscribedAt):
+			t.Partial == best.Partial && !t.FromDevice() && best.FromDevice(),
+			t.Partial == best.Partial && t.FromDevice() == best.FromDevice() &&
+				t.TranscribedAt.After(best.TranscribedAt):
 			best = &f.transcripts[memoID][i]
 		}
 	}
@@ -147,6 +152,37 @@ func (f *fakeMemos) RaiseRetention(_ context.Context, memoID uuid.UUID, to strin
 	m.Retention = to
 	f.memos[memoID] = m
 	return m, nil
+}
+
+// RecordDeviceTranscript mirrors store.RecordTranscript's upsert: one row per
+// model, replaced only when the stored one is partial and the new one is not.
+func (f *fakeMemos) RecordDeviceTranscript(_ context.Context, in store.DeviceTranscriptInput) (store.Transcript, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return store.Transcript{}, f.err
+	}
+	if f.recordErr != nil {
+		return store.Transcript{}, f.recordErr
+	}
+	t := store.Transcript{
+		ID: uuid.New(), MemoID: in.MemoID, Text: in.Text, Segments: in.Segments, Partial: in.Partial,
+		Model: in.Runner + "/" + in.Model, Backend: "device", TranscribedAt: time.Now().UTC(),
+	}
+	rows := f.transcripts[in.MemoID]
+	for i, old := range rows {
+		if old.Model != t.Model {
+			continue
+		}
+		if !old.Partial || t.Partial {
+			return old, nil
+		}
+		t.ID = old.ID
+		rows[i] = t
+		return t, nil
+	}
+	f.transcripts[in.MemoID] = append(rows, t)
+	return t, nil
 }
 
 // ── the rig ─────────────────────────────────────────────────────────────────
@@ -1053,6 +1089,7 @@ func TestTheNewMemoRoutesRegisterBesideTheUploadRoutes(t *testing.T) {
 
 	for _, pattern := range []string{
 		"GET /transcripts/{memo_id}",
+		"PUT /transcripts/{memo_id}/device",
 		"GET /audio/{memo_id}",
 		"GET /notes/{ref}/provenance",
 		"POST /memos/uploads",

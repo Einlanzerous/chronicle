@@ -413,12 +413,14 @@ export interface paths {
          *     retention design rests on — which is also why nothing here carries a
          *     retention state: a transcript does not prune.
          *
-         *     **The row is `GetTranscript`'s**: the newest COMPLETE transcript, or the
-         *     newest partial one when no complete transcript exists yet. A memo can
+         *     **The row is `GetTranscript`'s**: a COMPLETE transcript before a partial
+         *     one, then the estate's before the phone's, then the newest. A memo can
          *     hold several rows — a `retranscribe` with a different model writes
-         *     another — and `partial` says which kind this one is. It is a fact the
-         *     ASR service recorded about its own run, carried across unchanged and
-         *     never computed here.
+         *     another, and `recordDeviceTranscript` writes the phone's — so this may
+         *     be the phone's until the estate has a complete one. `source` says whose
+         *     it is and `partial` whether its run finished. `partial` is what the
+         *     engine's own side stated, carried across unchanged and never computed
+         *     here.
          *
          *     **The words, so the memo's author and the owner only.** `search` is
          *     owner-only in this document because "the transcript half spans every
@@ -435,6 +437,46 @@ export interface paths {
          */
         get: operations["getMemoTranscript"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transcripts/{memo_id}/device": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Store a transcript the phone made of its own recording.
+         * @description Sent after the memo's upload is acknowledged, so there are words to read
+         *     before the estate's own pass finishes (CHRN-81, CHRN-149).
+         *
+         *     **It never licenses deleting the audio, and never stops the estate
+         *     pass.** The client names an `engine` and the server assigns the runner
+         *     it is stored under, from a closed set that shares no member with the
+         *     runners the durability floor admits. A memo with only this transcript
+         *     still reads `awaiting_transcript`, is still transcribed by the estate,
+         *     and is not pruned. Nothing about the memo itself changes: not its state,
+         *     its retention or its audio.
+         *
+         *     **The answer is the row that is stored, never an echo.** Sending the
+         *     same transcript again answers `200` with the same row. A complete
+         *     transcript replaces a stored partial one; any other re-send leaves the
+         *     stored row alone and answers `200` with it, so a second complete send
+         *     with different text comes back with the FIRST text. Any `200` means the
+         *     server holds a transcript from this phone and the client is done.
+         *
+         *     **The memo's author only.** The owner may read another account's
+         *     transcript and may not write one. Everybody else gets the `404` that an
+         *     id naming nothing gets, byte for byte.
+         */
+        put: operations["recordDeviceTranscript"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1526,7 +1568,8 @@ export interface components {
             held_sample?: components["schemas"]["HeldMemo"][];
             /**
              * Format: int64
-             * @description Memos whose only transcript is incomplete. Reported because they are
+             * @description Memos whose ESTATE pass is incomplete, whether or not the phone sent
+             *     a complete transcript of its own. Reported because they are
              *     otherwise INVISIBLE: a partial memo is `transcribed`, so nothing
              *     sweeps it; it is not `held`, so `chronicle retranscribe` will not
              *     release it; and its audio correctly does not prune. Every one of
@@ -1990,8 +2033,8 @@ export interface components {
          *
          *     **It carries no durability claim of its own, on purpose.** `present`,
          *     `model`, `transcribed_at` and `partial` describe `GetTranscript`'s row —
-         *     the newest complete transcript, or the newest partial when there is no
-         *     complete one — while `retention_status` above is computed from whether
+         *     complete before partial, then the estate's before the phone's, then the
+         *     newest — while `retention_status` above is computed from whether
          *     ANY row passes the durability floor. The two can disagree, and the case
          *     is real rather than theoretical: a later complete transcript from a
          *     smaller model is what `GetTranscript` returns while an older
@@ -2008,7 +2051,8 @@ export interface components {
             readable: boolean;
             /**
              * @description Runner-qualified, as the store holds it — `whisper.cpp/small.en`,
-             *     not `small.en`. Absent when no transcript exists.
+             *     not `small.en`. The runner is the phone's when the row is. Absent
+             *     when no transcript exists.
              */
             model?: string;
             /**
@@ -2017,11 +2061,12 @@ export interface components {
              */
             transcribed_at?: string;
             /**
-             * @description The ASR service recorded that its own run did not complete, and this
-             *     row is the fallback `GetTranscript` returned because no complete
-             *     transcript exists yet. A non-author holds `readable: false` and has
-             *     no other way to learn that a `present: true` memo has only an
-             *     incomplete transcript behind it. Never computed here, and never from
+             * @description The run that made this row did not complete, as the ASR service
+             *     recorded or the phone asserted, and this row is the fallback
+             *     `GetTranscript` returned because no complete transcript exists yet.
+             *     A non-author holds `readable: false` and has no other way to learn
+             *     that a `present: true` memo has only an incomplete transcript behind
+             *     it. Never computed here, and never from
              *     `covered_ms` against a duration.
              */
             partial?: boolean;
@@ -2052,6 +2097,12 @@ export interface components {
             /** Format: uuid */
             memo_id: string;
             /**
+             * @description Who made it: the estate's ASR service, or the phone that recorded
+             *     the memo. Computed from the runner in `model`.
+             * @enum {string}
+             */
+            source: "estate" | "device";
+            /**
              * @description Never null and MAY BE EMPTY. A memo that is forty seconds of silence
              *     has a true and complete answer, and the answer is "no speech".
              */
@@ -2064,30 +2115,56 @@ export interface components {
              */
             segments: components["schemas"]["TranscriptSegment"][];
             /**
-             * @description The service recorded that its own run did not complete. A partial
-             *     transcript never satisfies the durability floor, so it never lets
-             *     the pruner take the audio.
+             * @description Its run did not complete: recorded by the ASR service on an `estate`
+             *     row, asserted by the phone on a `device` row. A partial transcript
+             *     never satisfies the durability floor, so it never lets the pruner
+             *     take the audio. Neither does a `device` row, complete or not.
              */
             partial: boolean;
-            /** @description Runner-qualified, as the store holds it — `whisper.cpp/small.en`. */
+            /**
+             * @description Runner-qualified, as the store holds it — `whisper.cpp/small.en`, or
+             *     `whisper.cpp-android/base.en` on a `device` row.
+             */
             model: string;
-            /** @description What ran it — `vulkan`, `cpu`. */
+            /** @description What ran it — `vulkan`, `cpu`, or `device` for the phone. */
             backend: string;
             /**
              * Format: int64
              * @description Measured off the normalised 16 kHz mono WAV. Evidence, not a
-             *     predicate.
+             *     predicate. Always null on a `device` row.
              */
             audio_duration_ms: number | null;
             /**
              * Format: int64
              * @description How much of the recording the segments span. Short of the duration
              *     on any recording that ends in silence, which is most of them — so it
-             *     is evidence and never a completeness test.
+             *     is evidence and never a completeness test. Always null on a `device`
+             *     row.
              */
             covered_ms: number | null;
             /** Format: date-time */
             transcribed_at: string;
+        };
+        /**
+         * @description A transcript a phone made. Nothing here has a default: a body that omits
+         *     `engine`, `partial`, `text` or `segments`, or sends `null` for one, is
+         *     refused `400 missing_field` rather than stored as complete or as empty.
+         */
+        DeviceTranscriptRequest: {
+            /**
+             * @description The engine that ran on the phone. One value per engine a phone can
+             *     run. The server maps it to the runner it stores.
+             * @enum {string}
+             */
+            engine: "whisper_cpp_android";
+            /** @description The bare model name, as the engine reports it — `base.en`. */
+            model: string;
+            /** @description The phone's own statement that its run did not finish. */
+            partial: boolean;
+            /** @description May be empty, which says there was no speech. */
+            text: string;
+            /** @description The spans of speech, in order. May be empty. Stored as sent. */
+            segments: components["schemas"]["TranscriptSegment"][];
         };
         /** @description One span of speech. */
         TranscriptSegment: {
@@ -4145,6 +4222,61 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["ReadOnlySession"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["MemosUnconfigured"];
+        };
+    };
+    recordDeviceTranscript: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description A memo's id. `RevisionMeta.memo_id` is where a client gets one, and for
+                 *     a member who is not the author it is the ONLY place: `SearchHit.memo_id`
+                 *     and the transcription report are owner-only, and `BatchItem.memo_id` is
+                 *     scoped to the author.
+                 */
+                memo_id: components["parameters"]["MemoId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceTranscriptRequest"];
+            };
+        };
+        responses: {
+            /** @description the row now stored for this memo, engine and model */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoTranscript"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["ReadOnlySession"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /**
+             * @description nothing was written, and the code says what to do about it.
+             *     `unknown_engine`: this server does not admit that engine, which is
+             *     what an older server answers a newer app. Keep the transcript and
+             *     offer it again later. `invalid_model`: the model is not a bare name
+             *     matching the pattern, which no wait fixes. Stop offering it.
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             500: components["responses"]["InternalError"];
             503: components["responses"]["MemosUnconfigured"];
         };

@@ -26,7 +26,7 @@ class ProvenanceTranscript {
   /// This caller may ask `getMemoTranscript` for the words: the memo's author, or the owner. 
   bool readable;
 
-  /// Runner-qualified, as the store holds it — `whisper.cpp/small.en`, not `small.en`. Absent when no transcript exists. 
+  /// Runner-qualified, as the store holds it — `whisper.cpp/small.en`, not `small.en`. The runner is the phone's when the row is. Absent when no transcript exists. 
   ///
   /// Please note: This property should have been non-nullable! Since the specification file
   /// does not include a default value (using the "default:" property), however, the generated
@@ -44,7 +44,7 @@ class ProvenanceTranscript {
   ///
   DateTime? transcribedAt;
 
-  /// The ASR service recorded that its own run did not complete, and this row is the fallback `GetTranscript` returned because no complete transcript exists yet. A non-author holds `readable: false` and has no other way to learn that a `present: true` memo has only an incomplete transcript behind it. Never computed here, and never from `covered_ms` against a duration. 
+  /// The run that made this row did not complete, as the ASR service recorded or the phone asserted, and this row is the fallback `GetTranscript` returned because no complete transcript exists yet. A non-author holds `readable: false` and has no other way to learn that a `present: true` memo has only an incomplete transcript behind it. Never computed here, and never from `covered_ms` against a duration. 
   ///
   /// Please note: This property should have been non-nullable! Since the specification file
   /// does not include a default value (using the "default:" property), however, the generated

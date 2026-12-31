@@ -108,6 +108,7 @@ Class | Method | HTTP request | Description
 *MemosApi* | [**getMemoAudio**](doc//MemosApi.md#getmemoaudio) | **GET** /audio/{memo_id} | The recording itself, while it still exists.
 *MemosApi* | [**getMemoTranscript**](doc//MemosApi.md#getmemotranscript) | **GET** /transcripts/{memo_id} | What a memo said, in full.
 *MemosApi* | [**raiseMemoRetention**](doc//MemosApi.md#raisememoretention) | **PUT** /audio/{memo_id}/retention | Keep a recording that would otherwise be pruned — raise its retention.
+*MemosApi* | [**recordDeviceTranscript**](doc//MemosApi.md#recorddevicetranscript) | **PUT** /transcripts/{memo_id}/device | Store a transcript the phone made of its own recording.
 *MetaApi* | [**getHealthz**](doc//MetaApi.md#gethealthz) | **GET** /healthz | Liveness. No dependencies, no credential.
 *MetaApi* | [**getReadyz**](doc//MetaApi.md#getreadyz) | **GET** /readyz | Readiness. Pings the database.
 *NotesApi* | [**appendRevision**](doc//NotesApi.md#appendrevision) | **POST** /notes/{ref}/revisions | Append a revision.
@@ -152,6 +153,7 @@ Class | Method | HTTP request | Description
  - [DeferredItem](doc//DeferredItem.md)
  - [DeferredList](doc//DeferredList.md)
  - [DeviceSession](doc//DeviceSession.md)
+ - [DeviceTranscriptRequest](doc//DeviceTranscriptRequest.md)
  - [Discussion](doc//Discussion.md)
  - [DiscussionList](doc//DiscussionList.md)
  - [DiscussionResolution](doc//DiscussionResolution.md)

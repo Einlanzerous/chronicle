@@ -91,8 +91,12 @@ type Memos interface {
 	GetTranscript(ctx context.Context, memoID uuid.UUID) (store.Transcript, error)
 	RetentionStatus(ctx context.Context, memoID uuid.UUID, window time.Duration) (string, *time.Time, error)
 
-	// CHRN-128: the one write in this file, and it only ever raises.
+	// CHRN-128: the one write handled in this file, and it only ever raises.
 	RaiseRetention(ctx context.Context, memoID uuid.UUID, to string) (store.Memo, error)
+
+	// CHRN-149: a transcript the phone made. Its handler is in
+	// transcription_device.go.
+	RecordDeviceTranscript(ctx context.Context, in store.DeviceTranscriptInput) (store.Transcript, error)
 }
 
 // memoTimeout bounds the three reads an entry costs. The wiki's own budget,
@@ -316,10 +320,10 @@ func durationOf(m store.Memo, t store.Transcript, present bool) (*int64, *wire.M
 // GetMemoTranscript answers what a memo said, to the memo's author and to the
 // owner.
 //
-// THE ROW IS GetTranscript'S: the newest complete transcript, or the newest
-// partial when no complete one exists yet. A memo can hold several -- a
-// retranscribe with a different model writes another -- and `partial` says
-// which kind this is.
+// THE ROW IS GetTranscript'S: complete before partial, then the estate's before
+// the phone's, then the newest. A memo can hold several -- a retranscribe with a
+// different model writes another, and a phone writes its own (CHRN-149) -- and
+// `source` and `partial` say which kind this is.
 //
 // A readable memo with no transcript row answers 404 with `no_transcript`
 // rather than `not_found`, because the remedy is to wait rather than to
@@ -359,8 +363,15 @@ func toMemoTranscript(t store.Transcript) wire.MemoTranscript {
 			StartMs: s.StartMS, EndMs: s.EndMS, Text: s.Text,
 		})
 	}
+	// `device` iff the runner is a device runner, and NOT "`estate` iff the floor
+	// admits it": a server runner the floor has not admitted yet is no phone.
+	source := wire.Estate
+	if t.FromDevice() {
+		source = wire.Device
+	}
 	return wire.MemoTranscript{
 		MemoId:          t.MemoID,
+		Source:          source,
 		Text:            t.Text,
 		Segments:        segments,
 		Partial:         t.Partial,

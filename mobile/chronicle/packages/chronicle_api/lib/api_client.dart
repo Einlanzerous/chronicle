@@ -207,6 +207,8 @@ class ApiClient {
           return DeferredList.fromJson(value);
         case 'DeviceSession':
           return DeviceSession.fromJson(value);
+        case 'DeviceTranscriptRequest':
+          return DeviceTranscriptRequest.fromJson(value);
         case 'Discussion':
           return Discussion.fromJson(value);
         case 'DiscussionList':

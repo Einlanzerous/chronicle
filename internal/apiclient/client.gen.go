@@ -18,6 +18,21 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for DeviceTranscriptRequestEngine.
+const (
+	WhisperCppAndroid DeviceTranscriptRequestEngine = "whisper_cpp_android"
+)
+
+// Valid indicates whether the value is a known member of the DeviceTranscriptRequestEngine enum.
+func (e DeviceTranscriptRequestEngine) Valid() bool {
+	switch e {
+	case WhisperCppAndroid:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GeneratedRegenerable.
 const (
 	GeneratedRegenerableTrue GeneratedRegenerable = true
@@ -141,6 +156,24 @@ func (e MemoProvenanceRetentionStatus) Valid() bool {
 	case Pruned:
 		return true
 	case Scheduled:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MemoTranscriptSource.
+const (
+	Device MemoTranscriptSource = "device"
+	Estate MemoTranscriptSource = "estate"
+)
+
+// Valid indicates whether the value is a known member of the MemoTranscriptSource enum.
+func (e MemoTranscriptSource) Valid() bool {
+	switch e {
+	case Device:
+		return true
+	case Estate:
 		return true
 	default:
 		return false
@@ -699,6 +732,31 @@ type DeviceSession struct {
 	LastSeenAt  *time.Time         `json:"last_seen_at"`
 }
 
+// DeviceTranscriptRequest A transcript a phone made. Nothing here has a default: a body that omits
+// `engine`, `partial`, `text` or `segments`, or sends `null` for one, is
+// refused `400 missing_field` rather than stored as complete or as empty.
+type DeviceTranscriptRequest struct {
+	// Engine The engine that ran on the phone. One value per engine a phone can
+	// run. The server maps it to the runner it stores.
+	Engine DeviceTranscriptRequestEngine `json:"engine"`
+
+	// Model The bare model name, as the engine reports it — `base.en`.
+	Model string `json:"model"`
+
+	// Partial The phone's own statement that its run did not finish.
+	Partial bool `json:"partial"`
+
+	// Segments The spans of speech, in order. May be empty. Stored as sent.
+	Segments []TranscriptSegment `json:"segments"`
+
+	// Text May be empty, which says there was no speech.
+	Text string `json:"text"`
+}
+
+// DeviceTranscriptRequestEngine The engine that ran on the phone. One value per engine a phone can
+// run. The server maps it to the runner it stores.
+type DeviceTranscriptRequestEngine string
+
 // Discussion defines model for Discussion.
 type Discussion struct {
 	CreatedAt time.Time `json:"created_at"`
@@ -1097,8 +1155,8 @@ type MemoProvenance struct {
 	//
 	// **It carries no durability claim of its own, on purpose.** `present`,
 	// `model`, `transcribed_at` and `partial` describe `GetTranscript`'s row —
-	// the newest complete transcript, or the newest partial when there is no
-	// complete one — while `retention_status` above is computed from whether
+	// complete before partial, then the estate's before the phone's, then the
+	// newest — while `retention_status` above is computed from whether
 	// ANY row passes the durability floor. The two can disagree, and the case
 	// is real rather than theoretical: a later complete transcript from a
 	// smaller model is what `GetTranscript` returns while an older
@@ -1143,24 +1201,27 @@ type MemoProvenanceRetentionStatus string
 // constants package-wide.
 type MemoTranscript struct {
 	// AudioDurationMs Measured off the normalised 16 kHz mono WAV. Evidence, not a
-	// predicate.
+	// predicate. Always null on a `device` row.
 	AudioDurationMs *int64 `json:"audio_duration_ms"`
 
-	// Backend What ran it — `vulkan`, `cpu`.
+	// Backend What ran it — `vulkan`, `cpu`, or `device` for the phone.
 	Backend string `json:"backend"`
 
 	// CoveredMs How much of the recording the segments span. Short of the duration
 	// on any recording that ends in silence, which is most of them — so it
-	// is evidence and never a completeness test.
+	// is evidence and never a completeness test. Always null on a `device`
+	// row.
 	CoveredMs *int64             `json:"covered_ms"`
 	MemoId    openapi_types.UUID `json:"memo_id"`
 
-	// Model Runner-qualified, as the store holds it — `whisper.cpp/small.en`.
+	// Model Runner-qualified, as the store holds it — `whisper.cpp/small.en`, or
+	// `whisper.cpp-android/base.en` on a `device` row.
 	Model string `json:"model"`
 
-	// Partial The service recorded that its own run did not complete. A partial
-	// transcript never satisfies the durability floor, so it never lets
-	// the pruner take the audio.
+	// Partial Its run did not complete: recorded by the ASR service on an `estate`
+	// row, asserted by the phone on a `device` row. A partial transcript
+	// never satisfies the durability floor, so it never lets the pruner
+	// take the audio. Neither does a `device` row, complete or not.
 	Partial bool `json:"partial"`
 
 	// Segments The spans of speech, in order. Whole rather than bounded: the live
@@ -1169,11 +1230,19 @@ type MemoTranscript struct {
 	// nothing.
 	Segments []TranscriptSegment `json:"segments"`
 
+	// Source Who made it: the estate's ASR service, or the phone that recorded
+	// the memo. Computed from the runner in `model`.
+	Source MemoTranscriptSource `json:"source"`
+
 	// Text Never null and MAY BE EMPTY. A memo that is forty seconds of silence
 	// has a true and complete answer, and the answer is "no speech".
 	Text          string    `json:"text"`
 	TranscribedAt time.Time `json:"transcribed_at"`
 }
+
+// MemoTranscriptSource Who made it: the estate's ASR service, or the phone that recorded
+// the memo. Computed from the runner in `model`.
+type MemoTranscriptSource string
 
 // Mismatch defines model for Mismatch.
 type Mismatch struct {
@@ -1535,8 +1604,8 @@ type ProvenanceList struct {
 //
 // **It carries no durability claim of its own, on purpose.** `present`,
 // `model`, `transcribed_at` and `partial` describe `GetTranscript`'s row —
-// the newest complete transcript, or the newest partial when there is no
-// complete one — while `retention_status` above is computed from whether
+// complete before partial, then the estate's before the phone's, then the
+// newest — while `retention_status` above is computed from whether
 // ANY row passes the durability floor. The two can disagree, and the case
 // is real rather than theoretical: a later complete transcript from a
 // smaller model is what `GetTranscript` returns while an older
@@ -1544,14 +1613,16 @@ type ProvenanceList struct {
 // is read from `retention_status`, in the one place it is computed.
 type ProvenanceTranscript struct {
 	// Model Runner-qualified, as the store holds it — `whisper.cpp/small.en`,
-	// not `small.en`. Absent when no transcript exists.
+	// not `small.en`. The runner is the phone's when the row is. Absent
+	// when no transcript exists.
 	Model *string `json:"model,omitempty"`
 
-	// Partial The ASR service recorded that its own run did not complete, and this
-	// row is the fallback `GetTranscript` returned because no complete
-	// transcript exists yet. A non-author holds `readable: false` and has
-	// no other way to learn that a `present: true` memo has only an
-	// incomplete transcript behind it. Never computed here, and never from
+	// Partial The run that made this row did not complete, as the ASR service
+	// recorded or the phone asserted, and this row is the fallback
+	// `GetTranscript` returned because no complete transcript exists yet.
+	// A non-author holds `readable: false` and has no other way to learn
+	// that a `present: true` memo has only an incomplete transcript behind
+	// it. Never computed here, and never from
 	// `covered_ms` against a duration.
 	Partial *bool `json:"partial,omitempty"`
 
@@ -2152,7 +2223,8 @@ type TranscriptionReport struct {
 	Held       int64      `json:"held"`
 	HeldSample []HeldMemo `json:"held_sample,omitempty"`
 
-	// Partial Memos whose only transcript is incomplete. Reported because they are
+	// Partial Memos whose ESTATE pass is incomplete, whether or not the phone sent
+	// a complete transcript of its own. Reported because they are
 	// otherwise INVISIBLE: a partial memo is `transcribed`, so nothing
 	// sweeps it; it is not `held`, so `chronicle retranscribe` will not
 	// release it; and its audio correctly does not prune. Every one of
@@ -2666,6 +2738,9 @@ type CreatePageJSONRequestBody = NewPageRequest
 
 // ResolveReferencesJSONRequestBody defines body for ResolveReferences for application/json ContentType.
 type ResolveReferencesJSONRequestBody = ResolveRequest
+
+// RecordDeviceTranscriptJSONRequestBody defines body for RecordDeviceTranscript for application/json ContentType.
+type RecordDeviceTranscriptJSONRequestBody = DeviceTranscriptRequest
 
 // AcceptTriageJSONRequestBody defines body for AcceptTriage for application/json ContentType.
 type AcceptTriageJSONRequestBody = AcceptRequest
@@ -3884,12 +3959,14 @@ type ClientInterface interface {
 	// retention design rests on — which is also why nothing here carries a
 	// retention state: a transcript does not prune.
 	//
-	// **The row is `GetTranscript`'s**: the newest COMPLETE transcript, or the
-	// newest partial one when no complete transcript exists yet. A memo can
+	// **The row is `GetTranscript`'s**: a COMPLETE transcript before a partial
+	// one, then the estate's before the phone's, then the newest. A memo can
 	// hold several rows — a `retranscribe` with a different model writes
-	// another — and `partial` says which kind this one is. It is a fact the
-	// ASR service recorded about its own run, carried across unchanged and
-	// never computed here.
+	// another, and `recordDeviceTranscript` writes the phone's — so this may
+	// be the phone's until the estate has a complete one. `source` says whose
+	// it is and `partial` whether its run finished. `partial` is what the
+	// engine's own side stated, carried across unchanged and never computed
+	// here.
 	//
 	// **The words, so the memo's author and the owner only.** `search` is
 	// owner-only in this document because "the transcript half spans every
@@ -3906,6 +3983,64 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /transcripts/{memo_id} (the `GetMemoTranscript` operationId).
 	GetMemoTranscript(ctx context.Context, memoId MemoId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RecordDeviceTranscriptWithBody Store a transcript the phone made of its own recording.
+	//
+	// Sent after the memo's upload is acknowledged, so there are words to read
+	// before the estate's own pass finishes (CHRN-81, CHRN-149).
+	//
+	// **It never licenses deleting the audio, and never stops the estate
+	// pass.** The client names an `engine` and the server assigns the runner
+	// it is stored under, from a closed set that shares no member with the
+	// runners the durability floor admits. A memo with only this transcript
+	// still reads `awaiting_transcript`, is still transcribed by the estate,
+	// and is not pruned. Nothing about the memo itself changes: not its state,
+	// its retention or its audio.
+	//
+	// **The answer is the row that is stored, never an echo.** Sending the
+	// same transcript again answers `200` with the same row. A complete
+	// transcript replaces a stored partial one; any other re-send leaves the
+	// stored row alone and answers `200` with it, so a second complete send
+	// with different text comes back with the FIRST text. Any `200` means the
+	// server holds a transcript from this phone and the client is done.
+	//
+	// **The memo's author only.** The owner may read another account's
+	// transcript and may not write one. Everybody else gets the `404` that an
+	// id naming nothing gets, byte for byte.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /transcripts/{memo_id}/device (the `RecordDeviceTranscript` operationId).
+	RecordDeviceTranscriptWithBody(ctx context.Context, memoId MemoId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RecordDeviceTranscript Store a transcript the phone made of its own recording.
+	//
+	// Sent after the memo's upload is acknowledged, so there are words to read
+	// before the estate's own pass finishes (CHRN-81, CHRN-149).
+	//
+	// **It never licenses deleting the audio, and never stops the estate
+	// pass.** The client names an `engine` and the server assigns the runner
+	// it is stored under, from a closed set that shares no member with the
+	// runners the durability floor admits. A memo with only this transcript
+	// still reads `awaiting_transcript`, is still transcribed by the estate,
+	// and is not pruned. Nothing about the memo itself changes: not its state,
+	// its retention or its audio.
+	//
+	// **The answer is the row that is stored, never an echo.** Sending the
+	// same transcript again answers `200` with the same row. A complete
+	// transcript replaces a stored partial one; any other re-send leaves the
+	// stored row alone and answers `200` with it, so a second complete send
+	// with different text comes back with the FIRST text. Any `200` means the
+	// server holds a transcript from this phone and the client is done.
+	//
+	// **The memo's author only.** The owner may read another account's
+	// transcript and may not write one. Everybody else gets the `404` that an
+	// id naming nothing gets, byte for byte.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /transcripts/{memo_id}/device (the `RecordDeviceTranscript` operationId).
+	RecordDeviceTranscript(ctx context.Context, memoId MemoId, body RecordDeviceTranscriptJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// AcceptTriageWithBody Confirm a batch of decisions.
 	//
@@ -5669,12 +5804,14 @@ func (c *Client) ListTier1Pages(ctx context.Context, reqEditors ...RequestEditor
 // retention design rests on — which is also why nothing here carries a
 // retention state: a transcript does not prune.
 //
-// **The row is `GetTranscript`'s**: the newest COMPLETE transcript, or the
-// newest partial one when no complete transcript exists yet. A memo can
+// **The row is `GetTranscript`'s**: a COMPLETE transcript before a partial
+// one, then the estate's before the phone's, then the newest. A memo can
 // hold several rows — a `retranscribe` with a different model writes
-// another — and `partial` says which kind this one is. It is a fact the
-// ASR service recorded about its own run, carried across unchanged and
-// never computed here.
+// another, and `recordDeviceTranscript` writes the phone's — so this may
+// be the phone's until the estate has a complete one. `source` says whose
+// it is and `partial` whether its run finished. `partial` is what the
+// engine's own side stated, carried across unchanged and never computed
+// here.
 //
 // **The words, so the memo's author and the owner only.** `search` is
 // owner-only in this document because "the transcript half spans every
@@ -5692,6 +5829,84 @@ func (c *Client) ListTier1Pages(ctx context.Context, reqEditors ...RequestEditor
 // Corresponds with GET /transcripts/{memo_id} (the `GetMemoTranscript` operationId).
 func (c *Client) GetMemoTranscript(ctx context.Context, memoId MemoId, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetMemoTranscriptRequest(c.Server, memoId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RecordDeviceTranscriptWithBody Store a transcript the phone made of its own recording.
+//
+// Sent after the memo's upload is acknowledged, so there are words to read
+// before the estate's own pass finishes (CHRN-81, CHRN-149).
+//
+// **It never licenses deleting the audio, and never stops the estate
+// pass.** The client names an `engine` and the server assigns the runner
+// it is stored under, from a closed set that shares no member with the
+// runners the durability floor admits. A memo with only this transcript
+// still reads `awaiting_transcript`, is still transcribed by the estate,
+// and is not pruned. Nothing about the memo itself changes: not its state,
+// its retention or its audio.
+//
+// **The answer is the row that is stored, never an echo.** Sending the
+// same transcript again answers `200` with the same row. A complete
+// transcript replaces a stored partial one; any other re-send leaves the
+// stored row alone and answers `200` with it, so a second complete send
+// with different text comes back with the FIRST text. Any `200` means the
+// server holds a transcript from this phone and the client is done.
+//
+// **The memo's author only.** The owner may read another account's
+// transcript and may not write one. Everybody else gets the `404` that an
+// id naming nothing gets, byte for byte.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /transcripts/{memo_id}/device (the `RecordDeviceTranscript` operationId).
+func (c *Client) RecordDeviceTranscriptWithBody(ctx context.Context, memoId MemoId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRecordDeviceTranscriptRequestWithBody(c.Server, memoId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RecordDeviceTranscript Store a transcript the phone made of its own recording.
+//
+// Sent after the memo's upload is acknowledged, so there are words to read
+// before the estate's own pass finishes (CHRN-81, CHRN-149).
+//
+// **It never licenses deleting the audio, and never stops the estate
+// pass.** The client names an `engine` and the server assigns the runner
+// it is stored under, from a closed set that shares no member with the
+// runners the durability floor admits. A memo with only this transcript
+// still reads `awaiting_transcript`, is still transcribed by the estate,
+// and is not pruned. Nothing about the memo itself changes: not its state,
+// its retention or its audio.
+//
+// **The answer is the row that is stored, never an echo.** Sending the
+// same transcript again answers `200` with the same row. A complete
+// transcript replaces a stored partial one; any other re-send leaves the
+// stored row alone and answers `200` with it, so a second complete send
+// with different text comes back with the FIRST text. Any `200` means the
+// server holds a transcript from this phone and the client is done.
+//
+// **The memo's author only.** The owner may read another account's
+// transcript and may not write one. Everybody else gets the `404` that an
+// id naming nothing gets, byte for byte.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /transcripts/{memo_id}/device (the `RecordDeviceTranscript` operationId).
+func (c *Client) RecordDeviceTranscript(ctx context.Context, memoId MemoId, body RecordDeviceTranscriptJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRecordDeviceTranscriptRequest(c.Server, memoId, body)
 	if err != nil {
 		return nil, err
 	}
@@ -7790,6 +8005,53 @@ func NewGetMemoTranscriptRequest(server string, memoId MemoId) (*http.Request, e
 	return req, nil
 }
 
+// NewRecordDeviceTranscriptRequest calls the generic RecordDeviceTranscript builder with application/json body
+func NewRecordDeviceTranscriptRequest(server string, memoId MemoId, body RecordDeviceTranscriptJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRecordDeviceTranscriptRequestWithBody(server, memoId, "application/json", bodyReader)
+}
+
+// NewRecordDeviceTranscriptRequestWithBody constructs an http.Request for the RecordDeviceTranscript method, with any body, and a specified content type
+func NewRecordDeviceTranscriptRequestWithBody(server string, memoId MemoId, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "memo_id", memoId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/transcripts/%s/device", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewAcceptTriageRequest calls the generic AcceptTriage builder with application/json body
 func NewAcceptTriageRequest(server string, body AcceptTriageJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -9196,12 +9458,14 @@ type ClientWithResponsesInterface interface {
 	// retention design rests on — which is also why nothing here carries a
 	// retention state: a transcript does not prune.
 	//
-	// **The row is `GetTranscript`'s**: the newest COMPLETE transcript, or the
-	// newest partial one when no complete transcript exists yet. A memo can
+	// **The row is `GetTranscript`'s**: a COMPLETE transcript before a partial
+	// one, then the estate's before the phone's, then the newest. A memo can
 	// hold several rows — a `retranscribe` with a different model writes
-	// another — and `partial` says which kind this one is. It is a fact the
-	// ASR service recorded about its own run, carried across unchanged and
-	// never computed here.
+	// another, and `recordDeviceTranscript` writes the phone's — so this may
+	// be the phone's until the estate has a complete one. `source` says whose
+	// it is and `partial` whether its run finished. `partial` is what the
+	// engine's own side stated, carried across unchanged and never computed
+	// here.
 	//
 	// **The words, so the memo's author and the owner only.** `search` is
 	// owner-only in this document because "the transcript half spans every
@@ -9220,6 +9484,64 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /transcripts/{memo_id} (the `GetMemoTranscript` operationId).
 	GetMemoTranscriptWithResponse(ctx context.Context, memoId MemoId, reqEditors ...RequestEditorFn) (*GetMemoTranscriptResponse, error)
+
+	// RecordDeviceTranscriptWithBodyWithResponse Store a transcript the phone made of its own recording.
+	//
+	// Sent after the memo's upload is acknowledged, so there are words to read
+	// before the estate's own pass finishes (CHRN-81, CHRN-149).
+	//
+	// **It never licenses deleting the audio, and never stops the estate
+	// pass.** The client names an `engine` and the server assigns the runner
+	// it is stored under, from a closed set that shares no member with the
+	// runners the durability floor admits. A memo with only this transcript
+	// still reads `awaiting_transcript`, is still transcribed by the estate,
+	// and is not pruned. Nothing about the memo itself changes: not its state,
+	// its retention or its audio.
+	//
+	// **The answer is the row that is stored, never an echo.** Sending the
+	// same transcript again answers `200` with the same row. A complete
+	// transcript replaces a stored partial one; any other re-send leaves the
+	// stored row alone and answers `200` with it, so a second complete send
+	// with different text comes back with the FIRST text. Any `200` means the
+	// server holds a transcript from this phone and the client is done.
+	//
+	// **The memo's author only.** The owner may read another account's
+	// transcript and may not write one. Everybody else gets the `404` that an
+	// id naming nothing gets, byte for byte.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /transcripts/{memo_id}/device (the `RecordDeviceTranscript` operationId).
+	RecordDeviceTranscriptWithBodyWithResponse(ctx context.Context, memoId MemoId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RecordDeviceTranscriptResponse, error)
+
+	// RecordDeviceTranscriptWithResponse Store a transcript the phone made of its own recording.
+	//
+	// Sent after the memo's upload is acknowledged, so there are words to read
+	// before the estate's own pass finishes (CHRN-81, CHRN-149).
+	//
+	// **It never licenses deleting the audio, and never stops the estate
+	// pass.** The client names an `engine` and the server assigns the runner
+	// it is stored under, from a closed set that shares no member with the
+	// runners the durability floor admits. A memo with only this transcript
+	// still reads `awaiting_transcript`, is still transcribed by the estate,
+	// and is not pruned. Nothing about the memo itself changes: not its state,
+	// its retention or its audio.
+	//
+	// **The answer is the row that is stored, never an echo.** Sending the
+	// same transcript again answers `200` with the same row. A complete
+	// transcript replaces a stored partial one; any other re-send leaves the
+	// stored row alone and answers `200` with it, so a second complete send
+	// with different text comes back with the FIRST text. Any `200` means the
+	// server holds a transcript from this phone and the client is done.
+	//
+	// **The memo's author only.** The owner may read another account's
+	// transcript and may not write one. Everybody else gets the `404` that an
+	// id naming nothing gets, byte for byte.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /transcripts/{memo_id}/device (the `RecordDeviceTranscript` operationId).
+	RecordDeviceTranscriptWithResponse(ctx context.Context, memoId MemoId, body RecordDeviceTranscriptJSONRequestBody, reqEditors ...RequestEditorFn) (*RecordDeviceTranscriptResponse, error)
 
 	// AcceptTriageWithBodyWithResponse Confirm a batch of decisions.
 	//
@@ -13256,6 +13578,110 @@ func (r GetMemoTranscriptResponse) ContentType() string {
 	return ""
 }
 
+type RecordDeviceTranscriptResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *MemoTranscript
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ReadOnlySession
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *TooLarge
+	// JSON415 the response for an HTTP 415 `application/json` response
+	JSON415 *UnsupportedMediaType
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *Error
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *InternalError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *MemosUnconfigured
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RecordDeviceTranscriptResponse) GetJSON200() *MemoTranscript {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r RecordDeviceTranscriptResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r RecordDeviceTranscriptResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r RecordDeviceTranscriptResponse) GetJSON403() *ReadOnlySession {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r RecordDeviceTranscriptResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r RecordDeviceTranscriptResponse) GetJSON413() *TooLarge {
+	return r.JSON413
+}
+
+// GetJSON415 returns the response for an HTTP 415 `application/json` response
+func (r RecordDeviceTranscriptResponse) GetJSON415() *UnsupportedMediaType {
+	return r.JSON415
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r RecordDeviceTranscriptResponse) GetJSON422() *Error {
+	return r.JSON422
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r RecordDeviceTranscriptResponse) GetJSON500() *InternalError {
+	return r.JSON500
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r RecordDeviceTranscriptResponse) GetJSON503() *MemosUnconfigured {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r RecordDeviceTranscriptResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RecordDeviceTranscriptResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RecordDeviceTranscriptResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RecordDeviceTranscriptResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type AcceptTriageResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -15179,12 +15605,14 @@ func (c *ClientWithResponses) ListTier1PagesWithResponse(ctx context.Context, re
 // retention design rests on — which is also why nothing here carries a
 // retention state: a transcript does not prune.
 //
-// **The row is `GetTranscript`'s**: the newest COMPLETE transcript, or the
-// newest partial one when no complete transcript exists yet. A memo can
+// **The row is `GetTranscript`'s**: a COMPLETE transcript before a partial
+// one, then the estate's before the phone's, then the newest. A memo can
 // hold several rows — a `retranscribe` with a different model writes
-// another — and `partial` says which kind this one is. It is a fact the
-// ASR service recorded about its own run, carried across unchanged and
-// never computed here.
+// another, and `recordDeviceTranscript` writes the phone's — so this may
+// be the phone's until the estate has a complete one. `source` says whose
+// it is and `partial` whether its run finished. `partial` is what the
+// engine's own side stated, carried across unchanged and never computed
+// here.
 //
 // **The words, so the memo's author and the owner only.** `search` is
 // owner-only in this document because "the transcript half spans every
@@ -15208,6 +15636,76 @@ func (c *ClientWithResponses) GetMemoTranscriptWithResponse(ctx context.Context,
 		return nil, err
 	}
 	return ParseGetMemoTranscriptResponse(rsp)
+}
+
+// RecordDeviceTranscriptWithBodyWithResponse Store a transcript the phone made of its own recording.
+//
+// Sent after the memo's upload is acknowledged, so there are words to read
+// before the estate's own pass finishes (CHRN-81, CHRN-149).
+//
+// **It never licenses deleting the audio, and never stops the estate
+// pass.** The client names an `engine` and the server assigns the runner
+// it is stored under, from a closed set that shares no member with the
+// runners the durability floor admits. A memo with only this transcript
+// still reads `awaiting_transcript`, is still transcribed by the estate,
+// and is not pruned. Nothing about the memo itself changes: not its state,
+// its retention or its audio.
+//
+// **The answer is the row that is stored, never an echo.** Sending the
+// same transcript again answers `200` with the same row. A complete
+// transcript replaces a stored partial one; any other re-send leaves the
+// stored row alone and answers `200` with it, so a second complete send
+// with different text comes back with the FIRST text. Any `200` means the
+// server holds a transcript from this phone and the client is done.
+//
+// **The memo's author only.** The owner may read another account's
+// transcript and may not write one. Everybody else gets the `404` that an
+// id naming nothing gets, byte for byte.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /transcripts/{memo_id}/device (the `RecordDeviceTranscript` operationId).
+func (c *ClientWithResponses) RecordDeviceTranscriptWithBodyWithResponse(ctx context.Context, memoId MemoId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RecordDeviceTranscriptResponse, error) {
+	rsp, err := c.RecordDeviceTranscriptWithBody(ctx, memoId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRecordDeviceTranscriptResponse(rsp)
+}
+
+// RecordDeviceTranscriptWithResponse Store a transcript the phone made of its own recording.
+//
+// Sent after the memo's upload is acknowledged, so there are words to read
+// before the estate's own pass finishes (CHRN-81, CHRN-149).
+//
+// **It never licenses deleting the audio, and never stops the estate
+// pass.** The client names an `engine` and the server assigns the runner
+// it is stored under, from a closed set that shares no member with the
+// runners the durability floor admits. A memo with only this transcript
+// still reads `awaiting_transcript`, is still transcribed by the estate,
+// and is not pruned. Nothing about the memo itself changes: not its state,
+// its retention or its audio.
+//
+// **The answer is the row that is stored, never an echo.** Sending the
+// same transcript again answers `200` with the same row. A complete
+// transcript replaces a stored partial one; any other re-send leaves the
+// stored row alone and answers `200` with it, so a second complete send
+// with different text comes back with the FIRST text. Any `200` means the
+// server holds a transcript from this phone and the client is done.
+//
+// **The memo's author only.** The owner may read another account's
+// transcript and may not write one. Everybody else gets the `404` that an
+// id naming nothing gets, byte for byte.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /transcripts/{memo_id}/device (the `RecordDeviceTranscript` operationId).
+func (c *ClientWithResponses) RecordDeviceTranscriptWithResponse(ctx context.Context, memoId MemoId, body RecordDeviceTranscriptJSONRequestBody, reqEditors ...RequestEditorFn) (*RecordDeviceTranscriptResponse, error) {
+	rsp, err := c.RecordDeviceTranscript(ctx, memoId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRecordDeviceTranscriptResponse(rsp)
 }
 
 // AcceptTriageWithBodyWithResponse Confirm a batch of decisions.
@@ -18693,6 +19191,95 @@ func ParseGetMemoTranscriptResponse(rsp *http.Response) (*GetMemoTranscriptRespo
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest InternalError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest MemosUnconfigured
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRecordDeviceTranscriptResponse parses an HTTP response from a RecordDeviceTranscriptWithResponse call
+func ParseRecordDeviceTranscriptResponse(rsp *http.Response) (*RecordDeviceTranscriptResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RecordDeviceTranscriptResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MemoTranscript
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ReadOnlySession
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TooLarge
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest UnsupportedMediaType
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest InternalError

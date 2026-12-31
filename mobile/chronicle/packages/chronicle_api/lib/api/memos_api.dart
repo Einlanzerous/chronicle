@@ -89,7 +89,7 @@ class MemosApi {
 
   /// What a memo said, in full.
   ///
-  /// **Tier 2, authored by nobody and rebuildable by nobody.** The audio is pruned at thirty days and this outlives it — the asymmetry the whole retention design rests on — which is also why nothing here carries a retention state: a transcript does not prune.  **The row is `GetTranscript`'s**: the newest COMPLETE transcript, or the newest partial one when no complete transcript exists yet. A memo can hold several rows — a `retranscribe` with a different model writes another — and `partial` says which kind this one is. It is a fact the ASR service recorded about its own run, carried across unchanged and never computed here.  **The words, so the memo's author and the owner only.** `search` is owner-only in this document because \"the transcript half spans every author's memos\"; the same sentence applies to one named transcript, and the distinction is the document's own: *what a person decided to write down and what they happened to say into a phone are different facts*. Another account's memo answers `404`, byte-identical to an id that names nothing. A member who may not read it can tell from `MemoProvenance.transcript.readable` without making the request.  A readable memo with no transcript row yet answers `404` with code `no_transcript` rather than `not_found`: the remedy is to wait, not to correct the id. 
+  /// **Tier 2, authored by nobody and rebuildable by nobody.** The audio is pruned at thirty days and this outlives it — the asymmetry the whole retention design rests on — which is also why nothing here carries a retention state: a transcript does not prune.  **The row is `GetTranscript`'s**: a COMPLETE transcript before a partial one, then the estate's before the phone's, then the newest. A memo can hold several rows — a `retranscribe` with a different model writes another, and `recordDeviceTranscript` writes the phone's — so this may be the phone's until the estate has a complete one. `source` says whose it is and `partial` whether its run finished. `partial` is what the engine's own side stated, carried across unchanged and never computed here.  **The words, so the memo's author and the owner only.** `search` is owner-only in this document because \"the transcript half spans every author's memos\"; the same sentence applies to one named transcript, and the distinction is the document's own: *what a person decided to write down and what they happened to say into a phone are different facts*. Another account's memo answers `404`, byte-identical to an id that names nothing. A member who may not read it can tell from `MemoProvenance.transcript.readable` without making the request.  A readable memo with no transcript row yet answers `404` with code `no_transcript` rather than `not_found`: the remedy is to wait, not to correct the id. 
   ///
   /// Note: This method returns the HTTP [Response].
   ///
@@ -126,7 +126,7 @@ class MemosApi {
 
   /// What a memo said, in full.
   ///
-  /// **Tier 2, authored by nobody and rebuildable by nobody.** The audio is pruned at thirty days and this outlives it — the asymmetry the whole retention design rests on — which is also why nothing here carries a retention state: a transcript does not prune.  **The row is `GetTranscript`'s**: the newest COMPLETE transcript, or the newest partial one when no complete transcript exists yet. A memo can hold several rows — a `retranscribe` with a different model writes another — and `partial` says which kind this one is. It is a fact the ASR service recorded about its own run, carried across unchanged and never computed here.  **The words, so the memo's author and the owner only.** `search` is owner-only in this document because \"the transcript half spans every author's memos\"; the same sentence applies to one named transcript, and the distinction is the document's own: *what a person decided to write down and what they happened to say into a phone are different facts*. Another account's memo answers `404`, byte-identical to an id that names nothing. A member who may not read it can tell from `MemoProvenance.transcript.readable` without making the request.  A readable memo with no transcript row yet answers `404` with code `no_transcript` rather than `not_found`: the remedy is to wait, not to correct the id. 
+  /// **Tier 2, authored by nobody and rebuildable by nobody.** The audio is pruned at thirty days and this outlives it — the asymmetry the whole retention design rests on — which is also why nothing here carries a retention state: a transcript does not prune.  **The row is `GetTranscript`'s**: a COMPLETE transcript before a partial one, then the estate's before the phone's, then the newest. A memo can hold several rows — a `retranscribe` with a different model writes another, and `recordDeviceTranscript` writes the phone's — so this may be the phone's until the estate has a complete one. `source` says whose it is and `partial` whether its run finished. `partial` is what the engine's own side stated, carried across unchanged and never computed here.  **The words, so the memo's author and the owner only.** `search` is owner-only in this document because \"the transcript half spans every author's memos\"; the same sentence applies to one named transcript, and the distinction is the document's own: *what a person decided to write down and what they happened to say into a phone are different facts*. Another account's memo answers `404`, byte-identical to an id that names nothing. A member who may not read it can tell from `MemoProvenance.transcript.readable` without making the request.  A readable memo with no transcript row yet answers `404` with code `no_transcript` rather than `not_found`: the remedy is to wait, not to correct the id. 
   ///
   /// Parameters:
   ///
@@ -206,6 +206,70 @@ class MemosApi {
     // FormatException when trying to decode an empty string.
     if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
       return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'RetentionState',) as RetentionState;
+    
+    }
+    return null;
+  }
+
+  /// Store a transcript the phone made of its own recording.
+  ///
+  /// Sent after the memo's upload is acknowledged, so there are words to read before the estate's own pass finishes (CHRN-81, CHRN-149).  **It never licenses deleting the audio, and never stops the estate pass.** The client names an `engine` and the server assigns the runner it is stored under, from a closed set that shares no member with the runners the durability floor admits. A memo with only this transcript still reads `awaiting_transcript`, is still transcribed by the estate, and is not pruned. Nothing about the memo itself changes: not its state, its retention or its audio.  **The answer is the row that is stored, never an echo.** Sending the same transcript again answers `200` with the same row. A complete transcript replaces a stored partial one; any other re-send leaves the stored row alone and answers `200` with it, so a second complete send with different text comes back with the FIRST text. Any `200` means the server holds a transcript from this phone and the client is done.  **The memo's author only.** The owner may read another account's transcript and may not write one. Everybody else gets the `404` that an id naming nothing gets, byte for byte. 
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [String] memoId (required):
+  ///   A memo's id. `RevisionMeta.memo_id` is where a client gets one, and for a member who is not the author it is the ONLY place: `SearchHit.memo_id` and the transcription report are owner-only, and `BatchItem.memo_id` is scoped to the author. 
+  ///
+  /// * [DeviceTranscriptRequest] deviceTranscriptRequest (required):
+  Future<Response> recordDeviceTranscriptWithHttpInfo(String memoId, DeviceTranscriptRequest deviceTranscriptRequest, { Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/transcripts/{memo_id}/device'
+      .replaceAll('{memo_id}', memoId);
+
+    // ignore: prefer_final_locals
+    Object? postBody = deviceTranscriptRequest;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    const contentTypes = <String>['application/json'];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'PUT',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// Store a transcript the phone made of its own recording.
+  ///
+  /// Sent after the memo's upload is acknowledged, so there are words to read before the estate's own pass finishes (CHRN-81, CHRN-149).  **It never licenses deleting the audio, and never stops the estate pass.** The client names an `engine` and the server assigns the runner it is stored under, from a closed set that shares no member with the runners the durability floor admits. A memo with only this transcript still reads `awaiting_transcript`, is still transcribed by the estate, and is not pruned. Nothing about the memo itself changes: not its state, its retention or its audio.  **The answer is the row that is stored, never an echo.** Sending the same transcript again answers `200` with the same row. A complete transcript replaces a stored partial one; any other re-send leaves the stored row alone and answers `200` with it, so a second complete send with different text comes back with the FIRST text. Any `200` means the server holds a transcript from this phone and the client is done.  **The memo's author only.** The owner may read another account's transcript and may not write one. Everybody else gets the `404` that an id naming nothing gets, byte for byte. 
+  ///
+  /// Parameters:
+  ///
+  /// * [String] memoId (required):
+  ///   A memo's id. `RevisionMeta.memo_id` is where a client gets one, and for a member who is not the author it is the ONLY place: `SearchHit.memo_id` and the transcription report are owner-only, and `BatchItem.memo_id` is scoped to the author. 
+  ///
+  /// * [DeviceTranscriptRequest] deviceTranscriptRequest (required):
+  Future<MemoTranscript?> recordDeviceTranscript(String memoId, DeviceTranscriptRequest deviceTranscriptRequest, { Future<void>? abortTrigger, }) async {
+    final response = await recordDeviceTranscriptWithHttpInfo(memoId, deviceTranscriptRequest, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+    // When a remote server returns no body with a status of 204, we shall not decode it.
+    // At the time of writing this, `dart:convert` will throw an "Unexpected end of input"
+    // FormatException when trying to decode an empty string.
+    if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
+      return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'MemoTranscript',) as MemoTranscript;
     
     }
     return null;

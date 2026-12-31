@@ -189,6 +189,7 @@ func TestAnonymousGetsTheSameAnswerFromEveryRoute(t *testing.T) {
 		// The recording behind a note (CHRN-107). Not under /memos/: see
 		// policy.go, and TestTheNewMemoRoutesRegisterBesideTheUploadRoutes.
 		{http.MethodGet, "/transcripts/" + someUUID, http.StatusUnauthorized},
+		{http.MethodPut, "/transcripts/" + someUUID + "/device", http.StatusUnauthorized},
 		{http.MethodGet, "/audio/" + someUUID, http.StatusUnauthorized},
 
 		{http.MethodGet, "/discussions", http.StatusUnauthorized},
@@ -412,11 +413,11 @@ func TestDocumentedOperations(t *testing.T) {
 		"getTriageReport", "getUpload", "holdMemo", "listDeferred", "listDiscussions",
 		"listNoteBacklinks", "listNoteRevisions", "listNotes", "listPages", "listSessions", "listTier1Pages",
 		"listUnread", "listUsers", "markRead", "openDiscussion", "openUpload", "raiseMemoRetention",
-		"releaseMemo", "removeParticipant", "resolveDiscussion", "resolveReferences", "revokeSession",
+		"recordDeviceTranscript", "releaseMemo", "removeParticipant", "resolveDiscussion", "resolveReferences", "revokeSession",
 		"search", "searchNotes", "updateMe",
 	}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Errorf("operations = %v, want %v.\nAll 52 routes are in the document now; a change here is a change to the surface.", got, want)
+		t.Errorf("operations = %v, want %v.\nAll 53 routes are in the document now; a change here is a change to the surface.", got, want)
 	}
 }
 
@@ -497,6 +498,7 @@ func TestACredentialedCallerIsNotRefusedByTheWrappers(t *testing.T) {
 		// mayReadMemo's to answer, and a 404 rather than a wrapper's 403 is
 		// what says so.
 		{http.MethodGet, "/transcripts/" + someUUID, member, "member-token"},
+		{http.MethodPut, "/transcripts/" + someUUID + "/device", member, "member-token"},
 		{http.MethodGet, "/audio/" + someUUID, member, "member-token"},
 
 		{http.MethodGet, "/discussions", member, "member-token"},
@@ -862,6 +864,7 @@ func TestEveryParameterBindingOperationRefusesAMalformedOne(t *testing.T) {
 		// different producer.
 		{"getMemoTranscript", http.MethodGet, "/transcripts/not-a-uuid", "owner-token", nil},
 		{"getMemoAudio", http.MethodGet, "/audio/not-a-uuid", "owner-token", nil},
+		{"recordDeviceTranscript", http.MethodPut, "/transcripts/not-a-uuid/device", "owner-token", nil},
 
 		// Discussions (CHRN-99): the page list's binders and the one {id}.
 		{"listDiscussions", http.MethodGet, "/discussions?page=estate&limit=not-a-number", "owner-token", nil},

@@ -32,7 +32,7 @@ class TranscriptionReport {
 
   List<HeldMemo> heldSample;
 
-  /// Memos whose only transcript is incomplete. Reported because they are otherwise INVISIBLE: a partial memo is `transcribed`, so nothing sweeps it; it is not `held`, so `chronicle retranscribe` will not release it; and its audio correctly does not prune. Every one of those is right, and together they make a partial memo read as a healthy one. 
+  /// Memos whose ESTATE pass is incomplete, whether or not the phone sent a complete transcript of its own. Reported because they are otherwise INVISIBLE: a partial memo is `transcribed`, so nothing sweeps it; it is not `held`, so `chronicle retranscribe` will not release it; and its audio correctly does not prune. Every one of those is right, and together they make a partial memo read as a healthy one. 
   int partial;
 
   List<PartialTranscript> partialSample;

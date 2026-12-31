@@ -944,3 +944,28 @@ func TestADurationGapOverASecondIsLoggedAtCollection(t *testing.T) {
 func ptrInt32(v int32) *int32 { return &v }
 
 func itoa64(v int64) string { return strconv.FormatInt(v, 10) }
+
+// A PHONE'S TRANSCRIPT DOES NOT SKIP ASR (CHRN-149). It is good enough to read
+// and never the estate's pass, so a memo holding only one is still submitted.
+// Written through the door's own store call, under the best model name there is.
+func TestADeviceTranscriptDoesNotSkipASR(t *testing.T) {
+	h := newHarness(t)
+	asr := newFakeASR()
+	p := h.pump(t, asr.serve(t))
+	memo := h.memo(t, "phone@example.test", "said into a phone")
+
+	if _, err := h.store.RecordDeviceTranscript(h.ctx, store.DeviceTranscriptInput{
+		MemoID: memo.ID, Runner: store.DeviceRunnerWhisperCpp, Model: "large-v3", Text: "said into a phone",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.state(t, memo.ID).State; got != store.StateCaptured {
+		t.Fatalf("state %q before the tick, want captured", got)
+	}
+
+	p.Tick(h.ctx)
+
+	if keys := asr.seenKeys(); len(keys) != 1 {
+		t.Fatalf("%d submissions for a memo with only a phone's transcript, want 1", len(keys))
+	}
+}
