@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/Einlanzerous/chronicle/compare/mobile-v0.7.0...mobile-v0.8.0) (2026-12-31)
+
+
+### Features
+
+* **api:** accept a transcript made on the phone (CHRN-149) ([#212](https://github.com/Einlanzerous/chronicle/issues/212)) ([4c9493e](https://github.com/Einlanzerous/chronicle/commit/4c9493e1c06a7a60286c1f51cb75e15723a054f6))
+
 ## [0.7.0](https://github.com/Einlanzerous/chronicle/compare/mobile-v0.6.0...mobile-v0.7.0) (2026-12-26)
 
 
